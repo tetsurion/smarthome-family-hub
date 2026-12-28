@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Family Hub",
+        "description": "The family calendar, recipes and ideas will be available at /family. Your data stays in this Home Assistant."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Only one Family Hub can be set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Phones for reminders",
+        "description": "Choose the phones each person receives reminders on. If a phone is missing, open the Home Assistant app on it once and allow notifications."
+      }
+    }
+  }
+}

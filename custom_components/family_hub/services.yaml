@@ -1,0 +1,467 @@
+create_event:
+  name: "Создать событие"
+  description: "Family Hub: создать событие. В ответе next_reminders: когда придут напоминания."
+  fields:
+    title:
+      name: "Название"
+      description: "Коротко, что будет."
+      selector:
+        text: {}
+      example: "Стирка"
+      required: true
+    date:
+      name: "Дата"
+      description: "ГГГГ-ММ-ДД. Для повтора это первый день."
+      selector:
+        date: {}
+      example: "2026-12-31"
+      required: true
+    time:
+      name: "Время"
+      description: "ЧЧ:ММ. Не указывать, если пользователь не назвал время. При изменении пустая строка убирает время."
+      selector:
+        text: {}
+      example: "15:00"
+    notes:
+      name: "Заметка"
+      description: "Подробности: адрес, что взять."
+      selector:
+        text:
+          multiline: true
+    visibility:
+      name: "Кто видит"
+      description: "private: только автор. all: все. По умолчанию private."
+      selector:
+        select:
+          options:
+            - "private"
+            - "all"
+    notify:
+      name: "Кому напомнить"
+      description: "Для общего события (visibility: all). all: всем, me: только тому, кто записывает. По умолчанию all."
+      selector:
+        select:
+          options:
+            - "all"
+            - "me"
+    reminders:
+      name: "Напоминания"
+      description: "Указывать, только если пользователь сам назвал, когда напомнить. Тогда придут только они. Список: «2026-12-30 18:00», {minutes_before: 120} (нужно время события) или {days_before: 1, time: \"18:00\"}. Без этого поля напоминания стандартные: в 22:00 накануне и в 8:00 в день события; событие на сегодня без времени в 20:00, со временем за час; ежедневное со временем точно в это время. При изменении пустой список возвращает стандартные."
+      selector:
+        object: {}
+      example: "[\"2026-12-30 18:00\"]"
+    repeat:
+      name: "Повтор"
+      description: "none, daily, weekly, monthly, yearly."
+      selector:
+        select:
+          options:
+            - "none"
+            - "daily"
+            - "weekly"
+            - "monthly"
+            - "yearly"
+    repeat_interval:
+      name: "Интервал повтора"
+      description: "2 вместе с weekly значит «раз в две недели». По умолчанию 1."
+      selector:
+        number:
+          min: 1
+          max: 99
+          mode: "box"
+    repeat_until:
+      name: "Повторять до"
+      description: "Последний день, ГГГГ-ММ-ДД. Необязательно."
+      selector:
+        date: {}
+update_event:
+  name: "Изменить событие"
+  description: "Family Hub: изменить событие. Передавать только изменяемые поля. Списки заменяются целиком. В ответе next_reminders: когда придут напоминания."
+  fields:
+    id:
+      name: "ID"
+      description: "Идентификатор записи из ответа find."
+      selector:
+        text: {}
+      required: true
+    title:
+      name: "Название"
+      description: "Коротко, что будет."
+      selector:
+        text: {}
+      example: "Стирка"
+    date:
+      name: "Дата"
+      description: "ГГГГ-ММ-ДД. Для повтора это первый день."
+      selector:
+        date: {}
+      example: "2026-12-31"
+    time:
+      name: "Время"
+      description: "ЧЧ:ММ. Не указывать, если пользователь не назвал время. При изменении пустая строка убирает время."
+      selector:
+        text: {}
+      example: "15:00"
+    notes:
+      name: "Заметка"
+      description: "Подробности: адрес, что взять."
+      selector:
+        text:
+          multiline: true
+    visibility:
+      name: "Кто видит"
+      description: "private: только автор. all: все. По умолчанию private."
+      selector:
+        select:
+          options:
+            - "private"
+            - "all"
+    notify:
+      name: "Кому напомнить"
+      description: "Для общего события (visibility: all). all: всем, me: только тому, кто записывает. По умолчанию all."
+      selector:
+        select:
+          options:
+            - "all"
+            - "me"
+    reminders:
+      name: "Напоминания"
+      description: "Указывать, только если пользователь сам назвал, когда напомнить. Тогда придут только они. Список: «2026-12-30 18:00», {minutes_before: 120} (нужно время события) или {days_before: 1, time: \"18:00\"}. Без этого поля напоминания стандартные: в 22:00 накануне и в 8:00 в день события; событие на сегодня без времени в 20:00, со временем за час; ежедневное со временем точно в это время. При изменении пустой список возвращает стандартные."
+      selector:
+        object: {}
+      example: "[\"2026-12-30 18:00\"]"
+    repeat:
+      name: "Повтор"
+      description: "none, daily, weekly, monthly, yearly."
+      selector:
+        select:
+          options:
+            - "none"
+            - "daily"
+            - "weekly"
+            - "monthly"
+            - "yearly"
+    repeat_interval:
+      name: "Интервал повтора"
+      description: "2 вместе с weekly значит «раз в две недели». По умолчанию 1."
+      selector:
+        number:
+          min: 1
+          max: 99
+          mode: "box"
+    repeat_until:
+      name: "Повторять до"
+      description: "Последний день, ГГГГ-ММ-ДД. Необязательно."
+      selector:
+        date: {}
+create_recipe:
+  name: "Создать рецепт"
+  description: "Family Hub: создать рецепт. Фото и видео добавляются только в приложении."
+  fields:
+    title:
+      name: "Название"
+      description: "Название блюда."
+      selector:
+        text: {}
+      example: "Борщ"
+      required: true
+    category:
+      name: "Категория"
+      description: "dessert: десерты, asian: азиатское, other: прочее. По умолчанию other."
+      selector:
+        select:
+          options:
+            - "dessert"
+            - "asian"
+            - "other"
+    ingredients:
+      name: "Ингредиенты"
+      description: "Список {name, amount}, количество с единицами."
+      selector:
+        object: {}
+      example: "[{\"name\": \"Мука\", \"amount\": \"200 г\"}]"
+    shopping:
+      name: "Что купить"
+      description: "Конкретные товары для магазина, по одному в строке списка, с размером упаковки."
+      selector:
+        object: {}
+      example: "[\"Schlagsahne 30 %, 1 упаковка 200 г\"]"
+    steps:
+      name: "Шаги"
+      description: "Список шагов по порядку, без номеров. В режиме готовки каждый шаг на отдельном экране."
+      selector:
+        object: {}
+      example: "[\"Просеять муку\", \"Добавить яйца\"]"
+    notes:
+      name: "Заметка"
+      description: "Порции, время, температура, советы."
+      selector:
+        text:
+          multiline: true
+    visibility:
+      name: "Кто видит"
+      description: "private: только автор. all: все. По умолчанию all."
+      selector:
+        select:
+          options:
+            - "private"
+            - "all"
+update_recipe:
+  name: "Изменить рецепт"
+  description: "Family Hub: изменить рецепт. Передавать только изменяемые поля. Списки заменяются целиком. Фото и видео добавляются только в приложении."
+  fields:
+    id:
+      name: "ID"
+      description: "Идентификатор записи из ответа find."
+      selector:
+        text: {}
+      required: true
+    title:
+      name: "Название"
+      description: "Название блюда."
+      selector:
+        text: {}
+      example: "Борщ"
+    category:
+      name: "Категория"
+      description: "dessert: десерты, asian: азиатское, other: прочее. По умолчанию other."
+      selector:
+        select:
+          options:
+            - "dessert"
+            - "asian"
+            - "other"
+    ingredients:
+      name: "Ингредиенты"
+      description: "Список {name, amount}, количество с единицами."
+      selector:
+        object: {}
+      example: "[{\"name\": \"Мука\", \"amount\": \"200 г\"}]"
+    shopping:
+      name: "Что купить"
+      description: "Конкретные товары для магазина, по одному в строке списка, с размером упаковки."
+      selector:
+        object: {}
+      example: "[\"Schlagsahne 30 %, 1 упаковка 200 г\"]"
+    steps:
+      name: "Шаги"
+      description: "Список шагов по порядку, без номеров. В режиме готовки каждый шаг на отдельном экране."
+      selector:
+        object: {}
+      example: "[\"Просеять муку\", \"Добавить яйца\"]"
+    notes:
+      name: "Заметка"
+      description: "Порции, время, температура, советы."
+      selector:
+        text:
+          multiline: true
+    visibility:
+      name: "Кто видит"
+      description: "private: только автор. all: все. По умолчанию all."
+      selector:
+        select:
+          options:
+            - "private"
+            - "all"
+create_idea:
+  name: "Создать идею"
+  description: "Family Hub: создать идею."
+  fields:
+    text:
+      name: "Идея"
+      description: "Текст идеи. Идеи всегда видит только автор."
+      selector:
+        text:
+          multiline: true
+      required: true
+update_idea:
+  name: "Изменить идею"
+  description: "Family Hub: изменить идею. Передавать только изменяемые поля. Списки заменяются целиком."
+  fields:
+    id:
+      name: "ID"
+      description: "Идентификатор записи из ответа find."
+      selector:
+        text: {}
+      required: true
+    text:
+      name: "Идея"
+      description: "Текст идеи. Идеи всегда видит только автор."
+      selector:
+        text:
+          multiline: true
+create_subscription:
+  name: "Создать подписку"
+  description: "Family Hub: создать подписку. Доступно только администратору."
+  fields:
+    name:
+      name: "Название"
+      description: "Название сервиса."
+      selector:
+        text: {}
+      example: "Музыка"
+      required: true
+    amount:
+      name: "Сумма"
+      description: "Сколько списывают за один период."
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: 0.01
+          mode: "box"
+      example: 9.99
+      required: true
+    currency:
+      name: "Валюта"
+      description: "Код валюты. По умолчанию как в Home Assistant."
+      selector:
+        text: {}
+      example: "EUR"
+    period:
+      name: "Период"
+      description: "Как часто списывают. По умолчанию monthly."
+      selector:
+        select:
+          options:
+            - "weekly"
+            - "monthly"
+            - "quarterly"
+            - "yearly"
+    next_payment:
+      name: "Дата оплаты"
+      description: "Ближайшая оплата, ГГГГ-ММ-ДД. Дальше дата сдвигается сама."
+      selector:
+        date: {}
+      example: "2027-01-15"
+      required: true
+    notes:
+      name: "Заметка"
+      description: "Например, как отменить."
+      selector:
+        text:
+          multiline: true
+update_subscription:
+  name: "Изменить подписку"
+  description: "Family Hub: изменить подписку. Передавать только изменяемые поля. Списки заменяются целиком. Доступно только администратору."
+  fields:
+    id:
+      name: "ID"
+      description: "Идентификатор записи из ответа find."
+      selector:
+        text: {}
+      required: true
+    name:
+      name: "Название"
+      description: "Название сервиса."
+      selector:
+        text: {}
+      example: "Музыка"
+    amount:
+      name: "Сумма"
+      description: "Сколько списывают за один период."
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: 0.01
+          mode: "box"
+      example: 9.99
+    currency:
+      name: "Валюта"
+      description: "Код валюты. По умолчанию как в Home Assistant."
+      selector:
+        text: {}
+      example: "EUR"
+    period:
+      name: "Период"
+      description: "Как часто списывают. По умолчанию monthly."
+      selector:
+        select:
+          options:
+            - "weekly"
+            - "monthly"
+            - "quarterly"
+            - "yearly"
+    next_payment:
+      name: "Дата оплаты"
+      description: "Ближайшая оплата, ГГГГ-ММ-ДД. Дальше дата сдвигается сама."
+      selector:
+        date: {}
+      example: "2027-01-15"
+    notes:
+      name: "Заметка"
+      description: "Например, как отменить."
+      selector:
+        text:
+          multiline: true
+find:
+  name: "Найти"
+  description: "Family Hub: найти или показать события, рецепты, идеи и подписки. Без search показывает все. Возвращает id для изменения и удаления."
+  fields:
+    type:
+      name: "Раздел"
+      description: "Что искать."
+      selector:
+        select:
+          options:
+            - "event"
+            - "recipe"
+            - "idea"
+            - "subscription"
+      required: true
+    search:
+      name: "Поиск"
+      description: "Слова из названия, заметки или ингредиентов."
+      selector:
+        text: {}
+    from:
+      name: "С даты"
+      description: "Только события: с этой даты, ГГГГ-ММ-ДД."
+      selector:
+        date: {}
+    to:
+      name: "По дату"
+      description: "Только события: по эту дату включительно."
+      selector:
+        date: {}
+    category:
+      name: "Категория"
+      description: "Только рецепты."
+      selector:
+        select:
+          options:
+            - "dessert"
+            - "asian"
+            - "other"
+    id:
+      name: "ID"
+      description: "Показать одну запись полностью."
+      selector:
+        text: {}
+delete:
+  name: "Удалить"
+  description: "Family Hub: удалить запись. Отменить нельзя. Общую запись может удалить только автор."
+  fields:
+    type:
+      name: "Раздел"
+      description: "Раздел записи."
+      selector:
+        select:
+          options:
+            - "event"
+            - "recipe"
+            - "idea"
+            - "subscription"
+      required: true
+    id:
+      name: "ID"
+      description: "Идентификатор записи из ответа find."
+      selector:
+        text: {}
+      required: true
+    only_next:
+      name: "Только ближайший раз"
+      description: "Для повторяющегося события: пропустить один день, остальные оставить."
+      selector:
+        boolean: {}

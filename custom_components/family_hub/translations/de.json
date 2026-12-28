@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Family Hub einrichten",
+        "description": "Familienkalender, Rezepte und Ideen sind unter /family erreichbar. Die Daten bleiben in diesem Home Assistant."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Family Hub ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Handys für Erinnerungen",
+        "description": "Wähle, auf welchen Handys jede Person Erinnerungen bekommt. Fehlt ein Handy, öffne dort einmal die Home-Assistant-App und erlaube Benachrichtigungen."
+      }
+    }
+  }
+}

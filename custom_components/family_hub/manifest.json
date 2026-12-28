@@ -1,0 +1,15 @@
+{
+  "domain": "family_hub",
+  "name": "Family Hub",
+  "after_dependencies": ["mobile_app"],
+  "codeowners": ["@tetsurion"],
+  "config_flow": true,
+  "dependencies": ["auth", "http"],
+  "documentation": "https://github.com/tetsurion/smarthome-family-hub",
+  "integration_type": "service",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/tetsurion/smarthome-family-hub/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

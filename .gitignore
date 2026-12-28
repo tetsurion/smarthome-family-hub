@@ -1,0 +1,15 @@
+# Данные семьи никогда не попадают в репозиторий
+*.db
+*.db-*
+*.sqlite*
+/family_hub/
+media/
+.storage/
+secrets.yaml
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
