@@ -154,6 +154,7 @@ class StateView(HomeAssistantView):
                 "events": events,
                 "recipes": hub.recipes(actor),
                 "ideas": hub.ideas(actor),
+                "purchases": hub.purchases(actor),
             }
             if actor.is_admin:
                 result["subscriptions"] = hub.subscriptions(actor, now)
@@ -183,11 +184,12 @@ class StateView(HomeAssistantView):
         )
 
 
-KINDS = "{kind:events|recipes|ideas|subscriptions}"
+KINDS = "{kind:events|recipes|ideas|purchases|subscriptions}"
 SINGULAR = {
     "events": "event",
     "recipes": "recipe",
     "ideas": "idea",
+    "purchases": "purchase",
     "subscriptions": "subscription",
 }
 

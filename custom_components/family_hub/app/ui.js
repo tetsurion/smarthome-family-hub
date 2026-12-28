@@ -17,6 +17,9 @@ const PATHS = {
   today: "M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
   calendar: "M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM4 10h16M8 3v4M16 3v4",
   recipes: "M7 3v7a2.5 2.5 0 0 0 5 0V3M9.5 3v18M17 21v-7M17 14c-2 0-3-2-3-5s1.2-6 3-6z",
+  purchases: "M5 8h14l-1 12H6zM9 8V7a3 3 0 0 1 6 0v1",
+  check: "M5 12.5 10 17.5 19 7",
+  link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
   ideas: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5.9 1.2.9 2.1h5.2c0-.9.3-1.6.9-2.1A6 6 0 0 0 12 3z",
   subscriptions: "M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM3 10h18M7 15h3",
   plus: "M12 5v14M5 12h14",
@@ -122,12 +125,12 @@ export function ask(title, options, text = "") {
 }
 
 let toastTimer;
-export function toast(text) {
+export function toast(text, action = null) {
   document.querySelector(".toast")?.remove();
   clearTimeout(toastTimer);
-  const node = h("div", { class: "toast", role: "status" }, text);
+  const node = h("div", { class: "toast", role: "status" }, text, action && h("button", { type: "button", onclick: () => { node.remove(); action.run(); } }, action.label));
   document.body.append(node);
-  toastTimer = setTimeout(() => node.remove(), Math.max(2200, text.length * 70));
+  toastTimer = setTimeout(() => node.remove(), action ? 6000 : Math.max(2200, text.length * 70));
 }
 
 // --- поля форм

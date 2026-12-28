@@ -7,11 +7,16 @@ const PERIODS = [["weekly", "неделя"], ["monthly", "месяц"], ["quarte
 const REPEATS = [["none", "Не повторять"], ["daily", "Каждый день"], ["weekly", "Каждую неделю"], ["monthly", "Каждый месяц"], ["yearly", "Каждый год"]];
 const MAX_VIDEO = 50 * 1024 * 1024;
 
-const view = { tab: "today", month: today().slice(0, 7), day: today(), search: "", category: "" };
+const LISTS = [["grocery", "Продуктовые"], ["later", "Долгосрочные"]];
+
+const view = { tab: "today", list: "grocery", month: today().slice(0, 7), day: today(), search: "", category: "" };
 let data = null;
 let online = true;
 let savedAt = null;
 let drawnDay = today();
+// Растёт при каждой быстрой правке, чтобы опоздавший ответ сервера её не отменил
+let edits = 0;
+let sending = 0;
 
 // --- обмен данными
 
@@ -19,8 +24,10 @@ const fingerprint = (state) => JSON.stringify(state, (key, value) => (key === "u
 
 async function refresh() {
   if (!loggedIn()) return;
+  const before = edits;
   try {
     const next = await loadState();
+    if (before !== edits || sending) return;
     // Старые подписанные ссылки живут сутки: не перерисовываем фото зря
     const urls = new Map(data?.recipes.flatMap((r) => r.media).map((m) => [m.id, m]) ?? []);
     for (const item of next.recipes.flatMap((r) => r.media)) {
@@ -88,14 +95,16 @@ function showProblem(error) {
 
 // --- каркас
 
-const TABS = [["today", "Сегодня"], ["calendar", "Календарь"], ["recipes", "Рецепты"], ["ideas", "Идеи"], ["subscriptions", "Подписки"]];
+const TABS = [["today", "Сегодня"], ["calendar", "Календарь"], ["purchases", "Покупки"], ["recipes", "Рецепты"], ["ideas", "Идеи"], ["subscriptions", "Подписки"]];
 
 function render() {
   const tabs = TABS.filter(([key]) => key !== "subscriptions" || data.me.admin);
   if (!tabs.some(([key]) => key === view.tab)) view.tab = "today";
-  const screens = { today: todayScreen, calendar: calendarScreen, recipes: recipesScreen, ideas: ideasScreen, subscriptions: subscriptionsScreen };
-  const typing = document.activeElement?.id === "search" ? document.activeElement.selectionStart : null;
-  const draft = document.getElementById("new-idea")?.value;
+  const screens = { today: todayScreen, calendar: calendarScreen, purchases: purchasesScreen, recipes: recipesScreen, ideas: ideasScreen, subscriptions: subscriptionsScreen };
+  // Обновление экрана не должно сбить набор текста
+  const focused = document.activeElement;
+  const typing = KEEP.includes(focused?.id) ? { id: focused.id, at: focused.selectionStart } : null;
+  const drafts = KEEP.map((id) => [id, document.getElementById(id)?.value]).filter(([, text]) => text);
   root.replaceChildren(
     !online && h("div", { class: "offline", role: "status" }, savedAt
       ? `Нет связи. Данные от ${dayMonth(savedAt.slice(0, 10))}, ${savedAt.slice(11, 16)}. Только просмотр.` : "Нет связи. Только просмотр."),
@@ -103,9 +112,10 @@ function render() {
     h("nav", { class: "tabs", "aria-label": "Разделы" }, tabs.map(([key, label]) =>
       h("button", { type: "button", "aria-current": key === view.tab ? "page" : null, onclick: () => { view.tab = key; render(); scrollTo(0, 0); } }, icon(key), h("span", {}, label)))));
   if (root.firstChild?.nodeType === Node.TEXT_NODE) root.firstChild.remove();
-  if (typing != null) { const input = document.getElementById("search"); input?.focus(); input?.setSelectionRange(typing, typing); }
-  if (draft) { const area = document.getElementById("new-idea"); if (area) area.value = draft; }
+  for (const [id, text] of drafts) { const control = document.getElementById(id); if (control) control.value = text; }
+  if (typing) { const control = document.getElementById(typing.id); control?.focus({ preventScroll: true }); control?.setSelectionRange(typing.at, typing.at); }
 }
+const KEEP = ["search", "new-idea", "new-purchase"];
 
 const title = (text, ...actions) => h("header", { class: "title" }, h("h1", {}, text), actions);
 const fab = (label, onclick) => h("button", { type: "button", class: "fab", "aria-label": label, disabled: !online, onclick }, icon("plus"));
@@ -525,6 +535,88 @@ function ideaForm(idea) {
   form("Идея", { text: idea.text }, { text: idea.text }, (v) => [
     field("Текст", area(v, "text", { required: true, "data-name": "Текст", maxLength: 10000 })), removable("ideas", idea, "Удалить идею?"),
   ], (body) => request("PATCH", `/ideas/${idea.id}`, body));
+}
+
+// --- покупки
+
+// Меняем экран сразу, а сервер догоняет: в магазине ждать некогда
+async function quick(change, action) {
+  if (!canWrite()) return;
+  edits++;
+  sending++;
+  change();
+  render();
+  try { await action(); } catch (error) {
+    toast(error instanceof Offline ? "Нет связи с домом. Не сохранено." : error.message);
+  } finally { sending--; }
+  if (!sending) refresh();
+}
+
+function purchaseRow(item) {
+  const link = item.notes.match(/https?:\/\/\S+/)?.[0];
+  const note = item.notes.replace(link ?? "", "").trim().split("\n")[0];
+  return h("div", { class: `purchase${item.done ? " bought" : ""}` },
+    h("button", { type: "button", class: "tick", role: "checkbox", "aria-checked": String(item.done), "aria-label": `${item.title}: куплено`, onclick: () => quick(() => {
+      item.done = !item.done;
+      data.purchases = [...data.purchases.filter((p) => !p.done), ...data.purchases.filter((p) => p.done)];
+    }, () => request("PATCH", `/purchases/${item.id}`, { done: item.done })) }, h("span", { class: "box" }, item.done && icon("check"))),
+    h("button", { type: "button", class: "what", onclick: () => purchaseForm(item) }, h("span", {}, item.title), note && h("span", { class: "muted clip" }, note)),
+    link && h("a", { class: "icon-button", href: link, target: "_blank", rel: "noopener noreferrer", "aria-label": `Открыть ссылку: ${item.title}` }, icon("link")),
+    item.visibility === "private" && h("span", { class: "marks", title: "Видите только вы" }, icon("lock")),
+    online && iconButton("close", `Убрать: ${item.title}`, () => dropPurchase(item)));
+}
+
+async function dropPurchase(item) {
+  await quick(() => { data.purchases = data.purchases.filter((other) => other.id !== item.id); }, async () => {
+    await request("DELETE", `/purchases/${item.id}`);
+    toast(`Убрано: ${item.title}`, { label: "Вернуть", run: () => save(null, () => request("POST", "/purchases", { items: [item.title], list: item.list, notes: item.notes, visibility: item.visibility })) });
+  });
+}
+
+function purchasesScreen() {
+  const items = data.purchases.filter((item) => item.list === view.list);
+  const needed = items.filter((item) => !item.done);
+  const bought = items.filter((item) => item.done);
+  const grocery = view.list === "grocery";
+  const count = (key) => data.purchases.filter((item) => item.list === key && !item.done).length;
+  const box = h("input", { id: "new-purchase", type: "text", placeholder: grocery ? "Молоко, 2 л" : "Что заказать", "aria-label": "Добавить в список", maxLength: 200, autocomplete: "off", enterKeyHint: "done", disabled: !online });
+  const add = h("button", { type: "submit", class: "button", disabled: !online }, "Добавить");
+  return [
+    title("Покупки"),
+    h("div", { class: "segment lists", role: "radiogroup", "aria-label": "Список" }, LISTS.map(([key, label]) =>
+      h("button", { type: "button", role: "radio", "aria-checked": String(key === view.list), onclick: () => { view.list = key; document.getElementById("new-purchase").value = ""; render(); } }, label, count(key) > 0 && h("span", { class: "count" }, String(count(key)))))),
+    h("form", { class: "add-form", onsubmit: (event) => {
+      event.preventDefault();
+      const text = box.value.trim();
+      if (!text) { box.focus(); return; }
+      save(add, async () => {
+        const list = view.list;
+        await request("POST", "/purchases", { items: [text], list });
+        const live = document.getElementById("new-purchase");
+        if (live?.value.trim() === text) live.value = "";
+      }, () => document.getElementById("new-purchase")?.focus({ preventScroll: true }));
+    } }, box, add),
+    needed.length ? h("div", { class: "list" }, needed.map(purchaseRow))
+      : empty(bought.length ? "Всё куплено." : "Список пуст.", bought.length ? null : grocery ? "Сюда то, что нужно взять в магазине." : "Сюда то, что когда-нибудь нужно заказать."),
+    bought.length > 0 && h("section", { class: "group done-group" },
+      h("div", { class: "group-title" }, h("h2", {}, "Куплено"), h("button", { type: "button", class: "button small quiet", disabled: !online, onclick: () => quick(() => {
+        data.purchases = data.purchases.filter((item) => !bought.includes(item));
+      }, () => Promise.all(bought.map((item) => request("DELETE", `/purchases/${item.id}`)))) }, "Убрать всё")),
+      h("div", { class: "list" }, bought.map(purchaseRow))),
+  ];
+}
+
+function purchaseForm(item) {
+  if (!canWrite()) return;
+  const initial = { title: item.title, list: item.list, notes: item.notes, visibility: item.visibility };
+  form("Покупка", { ...initial }, initial, (v, again) => [
+    field("Что купить", input(v, "title", { required: true, "data-name": "Что купить", maxLength: 200, autocomplete: "off" })),
+    segment("Список", LISTS, v.list, (key) => { v.list = key; again(); }),
+    field("Заметка или ссылка", area(v, "notes", { maxLength: 4000 })),
+    item.can_delete && segment("Кто видит", [["private", "Только я"], ["all", "Все"]], v.visibility, (key) => { v.visibility = key; again(); }),
+    !item.mine && item.author && h("p", { class: "hint" }, `Добавил(а): ${item.author}.`),
+    removable("purchases", item, "Убрать из списка?"),
+  ], (body) => request("PATCH", `/purchases/${item.id}`, body));
 }
 
 // --- подписки

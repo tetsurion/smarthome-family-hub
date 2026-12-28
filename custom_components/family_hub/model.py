@@ -12,6 +12,7 @@ from typing import Any
 REPEATS = ("none", "daily", "weekly", "monthly", "yearly")
 VISIBILITIES = ("private", "all")
 CATEGORIES = ("dessert", "asian", "other")
+LISTS = ("grocery", "later")
 PERIODS = ("weekly", "monthly", "quarterly", "yearly")
 
 EVENING = time(22, 0)

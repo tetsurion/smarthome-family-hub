@@ -40,7 +40,8 @@ h2 { font-size: 17px; line-height: 1.3; font-weight: 650; }
 .empty { padding: 40px 16px; text-align: center; display: grid; gap: 6px; }
 
 .tabs { position: fixed; inset: auto 0 0; z-index: 4; display: flex; justify-content: center; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-.tabs button { flex: 1 1 0; min-width: 0; max-width: 136px; height: var(--bar); padding: 0 2px; border: 0; background: none; color: var(--muted); display: grid; place-content: center; justify-items: center; gap: 2px; font-size: 12px; font-weight: 550; }
+.tabs button { flex: 1 1 0; min-width: 0; max-width: 136px; height: var(--bar); padding: 0 2px; border: 0; background: none; color: var(--muted); display: grid; place-content: center; justify-items: center; gap: 2px; font-size: 11.5px; letter-spacing: -.02em; font-weight: 550; }
+@media (max-width: 345px) { .tabs span { font-size: 10px; } }
 .tabs span { white-space: nowrap; }
 .tabs [aria-current] { color: var(--accent); }
 .fab { position: fixed; z-index: 3; right: max(16px, calc(50% - 324px)); bottom: calc(var(--bar) + 16px + env(safe-area-inset-bottom)); width: 60px; height: 60px; border: 0; border-radius: 18px; background: var(--accent); color: var(--on-accent); display: grid; place-content: center; box-shadow: 0 4px 14px rgb(0 0 0 / .22); }
@@ -84,6 +85,24 @@ h2 { font-size: 17px; line-height: 1.3; font-weight: 650; }
 .recipe img, .no-photo { width: 100%; height: 116px; object-fit: cover; display: grid; place-content: center; background: var(--tint); color: var(--accent); }
 .no-photo .icon { width: 34px; height: 34px; }
 .recipe .what { padding: 10px 12px 12px; align-content: start; }
+
+.lists { margin-bottom: 14px; }
+.count { margin-left: 6px; color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+.add-form { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 18px; }
+.add-form input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.purchase { display: flex; align-items: center; min-height: 56px; padding-right: 4px; }
+.purchase > .icon-button { color: var(--muted); }
+.purchase + .purchase { border-top: 1px solid var(--line); }
+.purchase .tick { width: 54px; align-self: stretch; padding: 0; border: 0; background: none; display: grid; place-content: center; flex: none; }
+.purchase .box { width: 26px; height: 26px; border: 2px solid var(--muted); border-radius: 8px; display: grid; place-content: center; }
+.purchase .box .icon { width: 20px; height: 20px; stroke-width: 2.6; }
+.purchase .what { min-height: 56px; padding: 8px 0; border: 0; background: none; text-align: left; align-content: center; font-size: 17px; }
+.purchase a { color: var(--accent); }
+.bought .box { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.bought .what > span:first-child { color: var(--muted); text-decoration: line-through; }
+.done-group { margin-top: 22px; }
+.group-title { display: flex; align-items: center; justify-content: space-between; }
+.group-title h2 { margin: 0; }
 
 .idea-form { display: grid; gap: 10px; margin-bottom: 24px; }
 .idea-form .button { justify-self: end; }
@@ -175,3 +194,5 @@ textarea { resize: none; display: block; line-height: 1.45; }
 .welcome { min-height: 100dvh; padding: 24px; display: grid; place-content: center; justify-items: center; gap: 14px; text-align: center; }
 .welcome p { max-width: 34ch; color: var(--muted); }
 .toast { pointer-events: none; position: fixed; z-index: 20; left: 50%; bottom: calc(var(--bar) + 24px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 14px; background: var(--ink); color: var(--bg); font-size: 15px; }
+.toast button { pointer-events: auto; margin: -8px -10px -8px 8px; padding: 8px 10px; border: 0; background: none; color: var(--sun); font-weight: 700; }
+@media (prefers-color-scheme: dark) { .toast button { color: #7a4d00; } }

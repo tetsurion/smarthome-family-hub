@@ -290,6 +290,81 @@ update_idea:
       selector:
         text:
           multiline: true
+create_purchase:
+  name: "Добавить в покупки"
+  description: "Family Hub: добавить один или несколько товаров в список покупок. То, что уже есть в списке, повторно не добавляется."
+  fields:
+    items:
+      name: "Что купить"
+      description: "Список товаров, каждый отдельной строкой, с количеством, если оно названо."
+      selector:
+        object: {}
+      example: "[\"Молоко\", \"Яйца, 10 шт\"]"
+      required: true
+    list:
+      name: "Список"
+      description: "grocery: продуктовые, купить при следующем походе в магазин. later: долгосрочные, когда-нибудь заказать. По умолчанию grocery."
+      selector:
+        select:
+          options:
+            - "grocery"
+            - "later"
+    notes:
+      name: "Заметка"
+      description: "Подробности или ссылка на товар. Относится ко всем товарам вызова."
+      selector:
+        text:
+          multiline: true
+    visibility:
+      name: "Кто видит"
+      description: "private: только автор. all: все. По умолчанию all."
+      selector:
+        select:
+          options:
+            - "private"
+            - "all"
+update_purchase:
+  name: "Изменить покупку"
+  description: "Family Hub: изменить товар или отметить купленным. Передавать только изменяемые поля. Купленное исчезает само: продуктовое на следующий день, долгосрочное через неделю."
+  fields:
+    id:
+      name: "ID"
+      description: "Идентификатор записи из ответа find."
+      selector:
+        text: {}
+      required: true
+    title:
+      name: "Что купить"
+      description: "Название товара."
+      selector:
+        text: {}
+    done:
+      name: "Куплено"
+      description: "true: куплено, false: вернуть в список."
+      selector:
+        boolean: {}
+    list:
+      name: "Список"
+      description: "grocery: продуктовые, later: долгосрочные."
+      selector:
+        select:
+          options:
+            - "grocery"
+            - "later"
+    notes:
+      name: "Заметка"
+      description: "Подробности или ссылка на товар."
+      selector:
+        text:
+          multiline: true
+    visibility:
+      name: "Кто видит"
+      description: "private: только автор. all: все."
+      selector:
+        select:
+          options:
+            - "private"
+            - "all"
 create_subscription:
   name: "Создать подписку"
   description: "Family Hub: создать подписку. Доступно только администратору."
@@ -397,7 +472,7 @@ update_subscription:
           multiline: true
 find:
   name: "Найти"
-  description: "Family Hub: найти или показать события, рецепты, идеи и подписки. Без search показывает все. Возвращает id для изменения и удаления."
+  description: "Family Hub: найти или показать события, рецепты, идеи, покупки и подписки. Без search показывает все. Возвращает id для изменения и удаления."
   fields:
     type:
       name: "Раздел"
@@ -408,6 +483,7 @@ find:
             - "event"
             - "recipe"
             - "idea"
+            - "purchase"
             - "subscription"
       required: true
     search:
@@ -434,6 +510,14 @@ find:
             - "dessert"
             - "asian"
             - "other"
+    list:
+      name: "Список"
+      description: "Только покупки. grocery: продуктовые, later: долгосрочные."
+      selector:
+        select:
+          options:
+            - "grocery"
+            - "later"
     id:
       name: "ID"
       description: "Показать одну запись полностью."
@@ -441,7 +525,7 @@ find:
         text: {}
 delete:
   name: "Удалить"
-  description: "Family Hub: удалить запись. Отменить нельзя. Общую запись может удалить только автор."
+  description: "Family Hub: удалить запись. Отменить нельзя. Общую запись может удалить только автор, товар из общих покупок любой."
   fields:
     type:
       name: "Раздел"
@@ -452,6 +536,7 @@ delete:
             - "event"
             - "recipe"
             - "idea"
+            - "purchase"
             - "subscription"
       required: true
     id:

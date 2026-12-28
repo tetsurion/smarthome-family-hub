@@ -21,8 +21,10 @@ import uuid
 from . import model
 from .model import Forbidden, HubError, NotFound
 
-SCHEMA_VERSION = 1
-SCHEMA = """
+
+# Шаги обновления базы. Уже выпущенные шаги менять нельзя, только добавлять новые
+MIGRATIONS = (
+    """
 CREATE TABLE events (
   id TEXT PRIMARY KEY, author TEXT NOT NULL, visibility TEXT NOT NULL,
   title TEXT NOT NULL, notes TEXT NOT NULL, date TEXT NOT NULL, time TEXT,
@@ -62,11 +64,21 @@ CREATE TABLE subscriptions (
   anchor TEXT NOT NULL, notes TEXT NOT NULL,
   created INTEGER NOT NULL, updated INTEGER NOT NULL
 );
-"""
+""",
+    """
+CREATE TABLE purchases (
+  id TEXT PRIMARY KEY, author TEXT NOT NULL, visibility TEXT NOT NULL,
+  list TEXT NOT NULL, title TEXT NOT NULL, notes TEXT NOT NULL,
+  done INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL
+);
+""",
+)
 
 MAX_ATTEMPTS = 60
 SNOOZE_SECONDS = 3600
 KEEP_SENT_SECONDS = 2 * 86400
+# Сколько полных дней купленное остаётся в списке: вдруг отметили случайно
+KEEP_BOUGHT_DAYS = {"grocery": 0, "later": 7}
 HORIZON = timedelta(days=2)
 
 
@@ -108,12 +120,12 @@ class Hub:
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.execute("PRAGMA secure_delete = ON")
         version = self._db.execute("PRAGMA user_version").fetchone()[0]
-        if version > SCHEMA_VERSION:
+        if version > len(MIGRATIONS):
             self._db.close()
             raise HubError("База создана более новой версией Family Hub")
-        if version == 0:
+        for number, script in enumerate(MIGRATIONS[version:], version + 1):
             self._db.executescript(
-                f"BEGIN; {SCHEMA} PRAGMA user_version = {SCHEMA_VERSION}; COMMIT;"
+                f"BEGIN; {script} PRAGMA user_version = {number}; COMMIT;"
             )
 
     def close(self) -> None:
@@ -653,6 +665,13 @@ class Hub:
                 "AND COALESCE(sent, due) < ?",
                 (int(now.timestamp()) - KEEP_SENT_SECONDS,),
             )
+            midnight = datetime.combine(now.date(), time(0), now.tzinfo)
+            for name, days in KEEP_BOUGHT_DAYS.items():
+                cursor = db.execute(
+                    "DELETE FROM purchases WHERE list = ? AND done < ?",
+                    (name, int((midnight - timedelta(days=days)).timestamp())),
+                )
+                changed = changed or cursor.rowcount > 0
             for row in db.execute(
                 "SELECT * FROM events WHERE date <= ?", (now.date().isoformat(),)
             ).fetchall():
@@ -917,6 +936,120 @@ class Hub:
         with self._write() as db:
             row = self._own_idea(actor, idea_id)
             db.execute("DELETE FROM ideas WHERE id = ?", (row["id"],))
+
+    # --- покупки -----------------------------------------------------------------
+
+    def _purchase(self, row: sqlite3.Row, actor: Actor) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "title": row["title"],
+            "list": row["list"],
+            "notes": row["notes"],
+            "done": row["done"] is not None,
+            "visibility": row["visibility"],
+            **self._author(row, actor),
+        }
+
+    def purchases(self, actor: Actor) -> list[dict[str, Any]]:
+        """Сначала нужное в порядке добавления, затем купленное."""
+        return [
+            self._purchase(row, actor)
+            for row in self._rows(
+                "SELECT * FROM purchases WHERE author = ? OR visibility = 'all' "
+                "ORDER BY done IS NOT NULL, done DESC, created, rowid",
+                actor.user_id,
+            )
+        ]
+
+    @staticmethod
+    def _purchase_values(data: dict[str, Any], now: datetime) -> dict[str, Any]:
+        stamp = int(now.timestamp())
+        values: dict[str, Any] = {"updated": stamp}
+        if "title" in data:
+            values["title"] = model.text(
+                data["title"], "Что купить", 200, required=True
+            )
+        if "list" in data:
+            values["list"] = model.choice(data["list"], "Список", model.LISTS)
+        if "notes" in data:
+            values["notes"] = model.text(data["notes"], "Заметка", 4000)
+        if "done" in data:
+            if not isinstance(data["done"], bool):
+                raise HubError("Поле «Куплено»: нужно true или false")
+            values["done"] = stamp if data["done"] else None
+        return values
+
+    def create_purchase(
+        self, actor: Actor, data: dict[str, Any], now: datetime
+    ) -> list[dict[str, Any]]:
+        """Добавить один или несколько товаров. Повторы не добавляются."""
+        titles = model.string_list(data.get("items"), "Что купить")
+        if not titles:
+            raise HubError("Не указано, что купить")
+        visibility = model.choice(
+            data.get("visibility", "all"), "Кто видит", model.VISIBILITIES
+        )
+        ids = []
+        with self._write() as db:
+            for title in titles:
+                values = self._purchase_values(
+                    {
+                        "title": title,
+                        "list": data.get("list", "grocery"),
+                        "notes": data.get("notes"),
+                    },
+                    now,
+                )
+                same = next(
+                    (
+                        row["id"]
+                        for row in db.execute(
+                            "SELECT * FROM purchases WHERE list = ? AND done IS NULL "
+                            "AND visibility = ? AND (author = ? OR visibility = 'all')",
+                            (values["list"], visibility, actor.user_id),
+                        )
+                        if row["title"].casefold() == values["title"].casefold()
+                    ),
+                    None,
+                )
+                record_id = same or uuid.uuid4().hex
+                if same is None:
+                    self._insert(
+                        db,
+                        "purchases",
+                        {
+                            "id": record_id,
+                            "author": actor.user_id,
+                            "visibility": visibility,
+                            "created": values["updated"],
+                            **values,
+                        },
+                    )
+                if record_id not in ids:
+                    ids.append(record_id)
+        return [
+            self._purchase(self._visible("purchases", item, actor), actor)
+            for item in ids
+        ]
+
+    def update_purchase(
+        self, actor: Actor, record_id: Any, data: dict[str, Any], now: datetime
+    ) -> dict[str, Any]:
+        """Изменить товар или отметить купленным."""
+        with self._write() as db:
+            row = self._visible("purchases", record_id, actor)
+            values = self._purchase_values(data, now)
+            if values.get("done") and row["done"]:
+                values.pop("done")
+            values["visibility"] = self._new_visibility(row, data, actor)
+            self._update(db, "purchases", row["id"], values)
+        return self._purchase(self._visible("purchases", record_id, actor), actor)
+
+    def delete_purchase(self, actor: Actor, record_id: Any) -> None:
+        """Убрать товар. Из общего списка может убрать любой, кто его видит."""
+        with self._write() as db:
+            row = self._visible("purchases", record_id, actor)
+            db.execute("DELETE FROM purchases WHERE id = ?", (row["id"],))
 
     # --- подписки ------------------------------------------------------------------
 

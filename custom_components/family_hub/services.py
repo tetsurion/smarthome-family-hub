@@ -45,6 +45,8 @@ RECIPE_FIELDS = (
     "visibility",
 )
 IDEA_FIELDS = ("text",)
+PURCHASE_FIELDS = ("title", "list", "notes", "visibility", "done")
+PURCHASE_CREATE_FIELDS = ("items", "list", "notes", "visibility")
 SUBSCRIPTION_FIELDS = (
     "name",
     "amount",
@@ -57,6 +59,7 @@ KINDS = {
     "event": EVENT_FIELDS,
     "recipe": RECIPE_FIELDS,
     "idea": IDEA_FIELDS,
+    "purchase": PURCHASE_FIELDS,
     "subscription": SUBSCRIPTION_FIELDS,
 }
 
@@ -150,6 +153,10 @@ async def _find(
                 items = [i for i in items if i["category"] == data["category"]]
         elif kind == "idea":
             items = hub.ideas(actor)
+        elif kind == "purchase":
+            items = hub.purchases(actor)
+            if data.get("list"):
+                items = [i for i in items if i["list"] == data["list"]]
         else:
             found = hub.subscriptions(actor, now)
             items = found["items"]
@@ -207,13 +214,17 @@ def async_register_services(hass: HomeAssistant) -> None:
         "event": ("title", "date"),
         "recipe": ("title",),
         "idea": ("text",),
+        "purchase": ("items",),
         "subscription": ("name", "amount", "next_payment"),
     }
     for kind, fields in KINDS.items():
         register(
             f"create_{kind}",
             bind(_create, kind),
-            _schema(fields, *needed[kind]),
+            _schema(
+                PURCHASE_CREATE_FIELDS if kind == "purchase" else fields,
+                *needed[kind],
+            ),
             reads=False,
         )
         register(
@@ -228,7 +239,7 @@ def async_register_services(hass: HomeAssistant) -> None:
                 vol.Required("type"): kinds,
                 **{
                     vol.Optional(name): object
-                    for name in ("search", "from", "to", "category", "id")
+                    for name in ("search", "from", "to", "category", "list", "id")
                 },
             }
         ),

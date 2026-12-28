@@ -592,3 +592,83 @@ def test_failed_change_rolls_back(hub):
             NOW,
         )
     assert hub.get_event(ANNA, event["id"], NOW) == event
+
+
+# --- покупки
+
+
+def test_purchases_shared_and_private(hub):
+    items = hub.create_purchase(ANNA, {"items": ["Молоко", "Хлеб", " молоко "]}, NOW)
+    assert [i["title"] for i in items] == ["Молоко", "Хлеб"]
+    assert items[0]["list"] == "grocery"
+    # Второй человек не создаёт повтор и может отметить и убрать
+    again = hub.create_purchase(BORIS, {"items": "МОЛОКО"}, NOW)
+    assert again[0]["id"] == items[0]["id"]
+    assert hub.update_purchase(BORIS, items[0]["id"], {"done": True}, NOW)["done"]
+    assert [i["title"] for i in hub.purchases(ANNA)] == ["Хлеб", "Молоко"]
+    # Купленное снова можно добавить
+    assert hub.create_purchase(ANNA, {"items": ["Молоко"]}, NOW)[0]["done"] is False
+    hub.delete_purchase(BORIS, items[1]["id"])
+
+    gift = hub.create_purchase(
+        ANNA, {"items": ["Подарок"], "list": "later", "visibility": "private"}, NOW
+    )[0]
+    assert "Подарок" not in [i["title"] for i in hub.purchases(BORIS)]
+    for action in (
+        lambda: hub.update_purchase(BORIS, gift["id"], {"done": True}, NOW),
+        lambda: hub.delete_purchase(BORIS, gift["id"]),
+    ):
+        with pytest.raises(NotFound):
+            action()
+    # Чужое личное не выдаёт себя через проверку повторов
+    other = hub.create_purchase(BORIS, {"items": ["Подарок"], "list": "later"}, NOW)
+    assert other[0]["id"] != gift["id"]
+    with pytest.raises(Forbidden):
+        hub.update_purchase(ANNA, other[0]["id"], {"visibility": "private"}, NOW)
+
+
+def test_bought_disappears(hub):
+    def add(name, where):
+        item = hub.create_purchase(ANNA, {"items": [name], "list": where}, NOW)[0]
+        hub.update_purchase(ANNA, item["id"], {"done": True}, NOW)
+
+    add("Хлеб", "grocery")
+    add("Лампа", "later")
+    hub.create_purchase(ANNA, {"items": ["Масло"]}, NOW)
+
+    def left(now):
+        hub.cleanup(now)
+        return {i["title"] for i in hub.purchases(ANNA)}
+
+    assert left(at(28, 23, 59)) == {"Хлеб", "Лампа", "Масло"}
+    assert left(at(29)) == {"Лампа", "Масло"}
+    assert left(at(4, 23, 59, month=1, year=2027)) == {"Лампа", "Масло"}
+    assert left(at(5, month=1, year=2027)) == {"Масло"}
+
+
+@pytest.mark.parametrize(
+    "bad", [{}, {"items": []}, {"items": ["x"], "list": "car"}, {"items": ["x" * 201]}]
+)
+def test_bad_purchase(hub, bad):
+    with pytest.raises(HubError):
+        hub.create_purchase(ANNA, bad, NOW)
+    assert hub.purchases(ANNA) == []
+
+
+def test_upgrade_from_first_version(tmp_path):
+    """База версии 0.1.0 получает новый раздел, записи остаются."""
+    import sqlite3
+
+    from custom_components.family_hub.hub import MIGRATIONS
+
+    db = sqlite3.connect(tmp_path / "x.db")
+    db.executescript(f"BEGIN; {MIGRATIONS[0]} PRAGMA user_version = 1; COMMIT;")
+    db.execute("INSERT INTO ideas VALUES ('a', 'anna', 'Старая', 1, 1)")
+    db.commit()
+    db.close()
+    for _ in range(2):
+        hub = Hub(tmp_path, tmp_path / "m", "x.db")
+        assert hub.ideas(ANNA)[0]["text"] == "Старая"
+        hub.create_purchase(ANNA, {"items": ["Хлеб"]}, NOW)
+        assert len(hub.purchases(ANNA)) == 1
+        hub.close()

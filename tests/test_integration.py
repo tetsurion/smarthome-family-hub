@@ -127,6 +127,28 @@ async def test_subscriptions_admin_only(hass, entry, hass_admin_user, second):
             await call(hass, second, service, **values)
 
 
+async def test_purchases(hass, entry, hass_client, hass_admin_user, second):
+    created = await call(
+        hass, hass_admin_user, "create_purchase", items=["Молоко", "Хлеб"]
+    )
+    item = created["purchase"][0]
+    await call(hass, second, "update_purchase", id=item["id"], done=True)
+    found = await call(hass, second, "find", type="purchase", list="grocery")
+    assert [(i["title"], i["done"]) for i in found["items"]] == [
+        ("Хлеб", False),
+        ("Молоко", True),
+    ]
+    assert (await call(hass, second, "find", type="purchase", list="later"))[
+        "count"
+    ] == 0
+    other = await client_for(hass, hass_client, second)
+    body = {"items": ["Лампа"], "list": "later"}
+    assert (await other.post(f"{API_URL}/purchases", json=body)).status == 200
+    state = await (await other.get(f"{API_URL}/state")).json()
+    assert len(state["purchases"]) == 3
+    assert (await other.delete(f"{API_URL}/purchases/{item['id']}")).status == 200
+
+
 async def test_find_range_and_skip(hass, entry, hass_admin_user):
     event = (
         await call(
