@@ -12,6 +12,17 @@ from typing import Any
 REPEATS = ("none", "daily", "weekly", "monthly", "yearly")
 VISIBILITIES = ("private", "all")
 CATEGORIES = ("dessert", "asian", "other")
+PRODUCTS = ("suburban", "subway", "tram", "bus", "ferry", "regional", "express")
+SECTIONS = (
+    "today",
+    "calendar",
+    "purchases",
+    "recipes",
+    "transport",
+    "subscriptions",
+    "ideas",
+)
+MAX_BOTTOM = 4
 LISTS = ("grocery", "later")
 PERIODS = ("weekly", "monthly", "quarterly", "yearly")
 
@@ -142,6 +153,42 @@ def cents(value: Any) -> int:
     if not amount.is_finite() or not 0 <= amount <= 1_000_000:
         raise HubError("Поле «Сумма»: нужно число от 0 до 1 000 000")
     return int((amount * 100).to_integral_value(rounding="ROUND_HALF_UP"))
+
+
+def products(value: Any) -> list[str]:
+    """Проверить виды транспорта и вернуть их в постоянном порядке."""
+    if not isinstance(value, list) or not value:
+        raise HubError("Выберите хотя бы один вид транспорта")
+    for item in value:
+        choice(item, "Вид транспорта", PRODUCTS)
+    return [name for name in PRODUCTS if name in value]
+
+
+def menu(value: Any) -> dict[str, list[str]]:
+    """Проверить меню: каждый раздел внизу, в «Ещё» или скрыт.
+
+    Неизвестные разделы отбрасываются, новые попадают в «Ещё»: так меню,
+    сохранённое в одной версии, работает и в другой.
+    """
+    if not isinstance(value, dict):
+        raise HubError("Меню: нужны списки bottom, more и hidden")
+    result: dict[str, list[str]] = {}
+    seen: set[str] = set()
+    for place in ("bottom", "more", "hidden"):
+        names = value.get(place, [])
+        if not isinstance(names, list):
+            raise HubError("Меню: нужны списки bottom, more и hidden")
+        result[place] = []
+        for name in names:
+            if name in SECTIONS and name not in seen:
+                seen.add(name)
+                result[place].append(name)
+    result["more"] = result["bottom"][MAX_BOTTOM:] + result["more"]
+    result["bottom"] = result["bottom"][:MAX_BOTTOM]
+    result["more"] += [name for name in SECTIONS if name not in seen]
+    if not result["bottom"]:
+        raise HubError("Внизу должен остаться хотя бы один раздел")
+    return result
 
 
 # --- повторы ----------------------------------------------------------------

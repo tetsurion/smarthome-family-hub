@@ -3,7 +3,7 @@
 from typing import Final
 
 DOMAIN: Final = "family_hub"
-VERSION: Final = "0.2.0"
+VERSION: Final = "0.3.0"
 
 DATA_DIR: Final = "family_hub"
 DB_NAME: Final = "family_hub.db"

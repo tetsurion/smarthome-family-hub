@@ -21,6 +21,7 @@ from homeassistant.util import dt as dt_util, slugify
 from .const import ACTION_DONE, ACTION_SNOOZE, APP_URL, CONF_PHONES
 from .hub import Actor, Delivery, Hub
 from .model import Forbidden
+from .transport import Transport
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -101,6 +102,7 @@ class Coordinator:
         self.hass = hass
         self.entry = entry
         self.hub = hub
+        self.transport = Transport(hass)
         self.lock = asyncio.Lock()
         self._unsubscribe: list[CALLBACK_TYPE] = []
 

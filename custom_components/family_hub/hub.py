@@ -72,6 +72,17 @@ CREATE TABLE purchases (
   done INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL
 );
 """,
+    """
+CREATE TABLE stations (
+  id TEXT PRIMARY KEY, author TEXT NOT NULL, visibility TEXT NOT NULL,
+  stop_id TEXT NOT NULL, name TEXT NOT NULL, products TEXT NOT NULL,
+  created INTEGER NOT NULL, updated INTEGER NOT NULL
+);
+CREATE TABLE settings (
+  user TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL,
+  PRIMARY KEY (user, key)
+);
+""",
 )
 
 MAX_ATTEMPTS = 60
@@ -1050,6 +1061,130 @@ class Hub:
         with self._write() as db:
             row = self._visible("purchases", record_id, actor)
             db.execute("DELETE FROM purchases WHERE id = ?", (row["id"],))
+
+    # --- станции -------------------------------------------------------------------
+
+    def _station(self, row: sqlite3.Row, actor: Actor) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "stop_id": row["stop_id"],
+            "name": row["name"],
+            "products": json.loads(row["products"]),
+            "visibility": row["visibility"],
+            **self._author(row, actor),
+        }
+
+    def stations(self, actor: Actor) -> list[dict[str, Any]]:
+        """Видимые станции в порядке добавления."""
+        return [
+            self._station(row, actor)
+            for row in self._rows(
+                "SELECT * FROM stations WHERE author = ? OR visibility = 'all' "
+                "ORDER BY created, rowid",
+                actor.user_id,
+            )
+        ]
+
+    @staticmethod
+    def _station_values(data: dict[str, Any], now: datetime) -> dict[str, Any]:
+        values: dict[str, Any] = {"updated": int(now.timestamp())}
+        if "stop_id" in data:
+            stop_id = data["stop_id"]
+            if isinstance(stop_id, int) and not isinstance(stop_id, bool):
+                stop_id = str(stop_id)
+            if (
+                not isinstance(stop_id, str)
+                or not stop_id.isascii()
+                or not stop_id.isdigit()
+                or not 5 <= len(stop_id) <= 15
+            ):
+                raise HubError("Станция не выбрана")
+            values["stop_id"] = stop_id
+        if "name" in data:
+            values["name"] = model.text(data["name"], "Название", 200, required=True)
+        if "products" in data:
+            values["products"] = _dump(model.products(data["products"]))
+        return values
+
+    def create_station(
+        self, actor: Actor, data: dict[str, Any], now: datetime
+    ) -> dict[str, Any]:
+        """Добавить станцию. По умолчанию её видят все."""
+        if len(self.stations(actor)) >= 20:
+            raise HubError("Не больше 20 станций")
+        record = {
+            "id": uuid.uuid4().hex,
+            "author": actor.user_id,
+            "visibility": model.choice(
+                data.get("visibility", "all"), "Кто видит", model.VISIBILITIES
+            ),
+            "created": int(now.timestamp()),
+            **self._station_values(
+                {
+                    "stop_id": None,
+                    "name": None,
+                    "products": list(model.PRODUCTS),
+                    **data,
+                },
+                now,
+            ),
+        }
+        with self._write() as db:
+            self._insert(db, "stations", record)
+        return self._station(self._visible("stations", record["id"], actor), actor)
+
+    def update_station(
+        self, actor: Actor, record_id: Any, data: dict[str, Any], now: datetime
+    ) -> dict[str, Any]:
+        """Изменить название, виды транспорта или видимость."""
+        with self._write() as db:
+            row = self._visible("stations", record_id, actor)
+            values = self._station_values(data, now)
+            values["visibility"] = self._new_visibility(row, data, actor)
+            self._update(db, "stations", row["id"], values)
+        return self._station(self._visible("stations", record_id, actor), actor)
+
+    def delete_station(self, actor: Actor, record_id: Any) -> None:
+        """Удалить станцию."""
+        with self._write() as db:
+            row = self._visible("stations", record_id, actor)
+            if not self._owns(row, actor):
+                raise Forbidden("Удалить запись может только её автор")
+            db.execute("DELETE FROM stations WHERE id = ?", (row["id"],))
+
+    # --- личные настройки ------------------------------------------------------------
+
+    def settings(self, actor: Actor) -> dict[str, Any]:
+        """Меню и любимая станция. None в меню значит «как задумано»."""
+        saved = {
+            row["key"]: json.loads(row["value"])
+            for row in self._rows(
+                "SELECT key, value FROM settings WHERE user = ?", actor.user_id
+            )
+        }
+        return {
+            "menu": model.menu(saved["menu"]) if saved.get("menu") else None,
+            "home_station": saved.get("home_station"),
+        }
+
+    def update_settings(self, actor: Actor, data: dict[str, Any]) -> dict[str, Any]:
+        """Сохранить личные настройки, другие люди их не видят."""
+        values: dict[str, Any] = {}
+        if "menu" in data:
+            values["menu"] = model.menu(data["menu"]) if data["menu"] else None
+        if "home_station" in data:
+            station = data["home_station"]
+            if station is not None:
+                self._visible("stations", station, actor)
+            values["home_station"] = station
+        with self._write() as db:
+            for key, value in values.items():
+                db.execute(
+                    "INSERT OR REPLACE INTO settings (user, key, value) "
+                    "VALUES (?, ?, ?)",
+                    (actor.user_id, key, _dump(value)),
+                )
+        return self.settings(actor)
 
     # --- подписки ------------------------------------------------------------------
 

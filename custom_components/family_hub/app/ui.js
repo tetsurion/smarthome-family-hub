@@ -20,6 +20,11 @@ const PATHS = {
   purchases: "M5 8h14l-1 12H6zM9 8V7a3 3 0 0 1 6 0v1",
   check: "M5 12.5 10 17.5 19 7",
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+  transport: "M7 4h10a2 2 0 0 1 2 2v9a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a2 2 0 0 1 2-2zM5 11h14M9 18l-2 3M15 18l2 3M9 14.5h.01M15 14.5h.01",
+  more: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+  tune: "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4",
+  grip: "M5 8h14M5 12h14M5 16h14",
+  star: "M12 4l2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.6-.8z",
   ideas: "M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5.9 1.2.9 2.1h5.2c0-.9.3-1.6.9-2.1A6 6 0 0 0 12 3z",
   subscriptions: "M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM3 10h18M7 15h3",
   plus: "M12 5v14M5 12h14",
@@ -55,6 +60,10 @@ export const iconButton = (name, label, onclick, extra = "") =>
 const stack = [];
 let leaving = false;
 
+// Что делать по «Назад», когда окон нет
+let rootBack = null;
+export const onRootBack = (action) => { rootBack = action; };
+
 export function goBack() {
   // Двойное нажатие не должно закрыть два окна
   if (leaving) return;
@@ -79,6 +88,7 @@ export function openLayer(build, { full = false, guard = null, onclose = null } 
     panel.scrollTop = top;
   };
   stack.push(layer);
+  document.querySelector(".toast")?.remove();
   history.pushState({ depth: stack.length }, "");
   layer.render();
   document.body.append(layer.node);
@@ -98,7 +108,7 @@ function dropTop() {
 addEventListener("popstate", () => {
   leaving = false;
   const top = stack.at(-1);
-  if (!top) return;
+  if (!top) { rootBack?.(); return; }
   if (!top.force && top.guard?.()) {
     history.pushState({ depth: stack.length }, "");
     ask("Закрыть без сохранения?", [{ label: "Закрыть", value: true, danger: true }]).then((yes) => yes && top.close());

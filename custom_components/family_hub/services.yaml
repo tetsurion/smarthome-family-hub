@@ -365,6 +365,82 @@ update_purchase:
           options:
             - "private"
             - "all"
+create_station:
+  name: "Добавить станцию"
+  description: "Family Hub: добавить станцию Берлина или Бранденбурга в раздел «Транспорт». Без stop_id берётся первая найденная по названию, проверь её имя в ответе."
+  fields:
+    name:
+      name: "Название"
+      description: "Название станции."
+      selector:
+        text: {}
+      example: "Alexanderplatz"
+      required: true
+    stop_id:
+      name: "Номер станции"
+      description: "Номер BVG/VBB из цифр, если известен."
+      selector:
+        text: {}
+      example: "900100003"
+    products:
+      name: "Виды транспорта"
+      description: "Что показывать: suburban (S-Bahn), subway (U-Bahn), tram, bus, ferry, regional, express. По умолчанию всё, что есть на станции."
+      selector:
+        select:
+          multiple: true
+          options:
+            - "suburban"
+            - "subway"
+            - "tram"
+            - "bus"
+            - "ferry"
+            - "regional"
+            - "express"
+    visibility:
+      name: "Кто видит"
+      description: "private: только автор. all: все. По умолчанию all."
+      selector:
+        select:
+          options:
+            - "private"
+            - "all"
+update_station:
+  name: "Изменить станцию"
+  description: "Family Hub: изменить станцию. Передавать только изменяемые поля."
+  fields:
+    id:
+      name: "ID"
+      description: "Идентификатор записи из ответа find."
+      selector:
+        text: {}
+      required: true
+    name:
+      name: "Название"
+      description: "Как станция подписана в приложении."
+      selector:
+        text: {}
+    products:
+      name: "Виды транспорта"
+      description: "Полный список того, что показывать."
+      selector:
+        select:
+          multiple: true
+          options:
+            - "suburban"
+            - "subway"
+            - "tram"
+            - "bus"
+            - "ferry"
+            - "regional"
+            - "express"
+    visibility:
+      name: "Кто видит"
+      description: "private: только автор. all: все. По умолчанию all."
+      selector:
+        select:
+          options:
+            - "private"
+            - "all"
 create_subscription:
   name: "Создать подписку"
   description: "Family Hub: создать подписку. Доступно только администратору."
@@ -472,7 +548,7 @@ update_subscription:
           multiline: true
 find:
   name: "Найти"
-  description: "Family Hub: найти или показать события, рецепты, идеи, покупки и подписки. Без search показывает все. Возвращает id для изменения и удаления."
+  description: "Family Hub: найти или показать события, рецепты, идеи, покупки, станции и подписки. Без search показывает все. У станций в ответе ближайшие отправления. Возвращает id для изменения и удаления."
   fields:
     type:
       name: "Раздел"
@@ -484,6 +560,7 @@ find:
             - "recipe"
             - "idea"
             - "purchase"
+            - "station"
             - "subscription"
       required: true
     search:
@@ -537,6 +614,7 @@ delete:
             - "recipe"
             - "idea"
             - "purchase"
+            - "station"
             - "subscription"
       required: true
     id:

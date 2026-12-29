@@ -22,7 +22,7 @@ from .access import get_coordinator
 from .const import API_URL, APP_URL, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, VERSION
 from .coordinator import Coordinator
 from .hub import Actor
-from .model import HubError, NotFound
+from .model import HubError, NotFound, text
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,6 +66,9 @@ def async_register_views(hass: HomeAssistant) -> None:
         SkipView,
         UploadView,
         MediaView,
+        SettingsView,
+        BoardView,
+        StationSearchView,
     ):
         hass.http.register_view(view())
 
@@ -155,6 +158,8 @@ class StateView(HomeAssistantView):
                 "recipes": hub.recipes(actor),
                 "ideas": hub.ideas(actor),
                 "purchases": hub.purchases(actor),
+                "stations": hub.stations(actor),
+                "settings": hub.settings(actor),
             }
             if actor.is_admin:
                 result["subscriptions"] = hub.subscriptions(actor, now)
@@ -184,12 +189,13 @@ class StateView(HomeAssistantView):
         )
 
 
-KINDS = "{kind:events|recipes|ideas|purchases|subscriptions}"
+KINDS = "{kind:events|recipes|ideas|purchases|stations|subscriptions}"
 SINGULAR = {
     "events": "event",
     "recipes": "recipe",
     "ideas": "idea",
     "purchases": "purchase",
+    "stations": "station",
     "subscriptions": "subscription",
 }
 
@@ -392,3 +398,54 @@ class MediaView(HomeAssistantView):
         """Удалить файл."""
         await coordinator.async_call(coordinator.hub.delete_media, actor, media_id)
         return self.json({"deleted": True})
+
+
+class SettingsView(HomeAssistantView):
+    """Личные настройки: меню и любимая станция."""
+
+    url = f"{API_URL}/settings"
+    name = "api:family_hub:settings"
+
+    @hub_view
+    async def patch(
+        self, request: web.Request, coordinator: Coordinator, actor: Actor
+    ) -> web.Response:
+        """Сохранить указанные настройки."""
+        return self.json(
+            await coordinator.async_call(
+                coordinator.hub.update_settings, actor, await _body(request)
+            )
+        )
+
+
+class BoardView(HomeAssistantView):
+    """Табло отправлений по станциям пользователя."""
+
+    url = f"{API_URL}/transport"
+    name = "api:family_hub:transport"
+
+    @hub_view
+    async def get(
+        self, request: web.Request, coordinator: Coordinator, actor: Actor
+    ) -> web.Response:
+        """Спросить расписание."""
+        stations = await coordinator.async_call(coordinator.hub.stations, actor)
+        return self.json(
+            {"board": await coordinator.transport.board(stations)},
+            headers={"Cache-Control": "no-store"},
+        )
+
+
+class StationSearchView(HomeAssistantView):
+    """Поиск станции по названию."""
+
+    url = f"{API_URL}/transport/search"
+    name = "api:family_hub:station_search"
+
+    @hub_view
+    async def get(
+        self, request: web.Request, coordinator: Coordinator, actor: Actor
+    ) -> web.Response:
+        """Найти станции."""
+        query = text(request.query.get("query"), "Станция", 100, required=True)
+        return self.json({"stations": await coordinator.transport.search(query)})

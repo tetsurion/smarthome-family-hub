@@ -655,14 +655,16 @@ def test_bad_purchase(hub, bad):
     assert hub.purchases(ANNA) == []
 
 
-def test_upgrade_from_first_version(tmp_path):
-    """База версии 0.1.0 получает новый раздел, записи остаются."""
+@pytest.mark.parametrize("version", [1, 2])
+def test_upgrade_from_old_versions(tmp_path, version):
+    """Базы версий 0.1.0 и 0.2.0 получают новые разделы, записи остаются."""
     import sqlite3
 
     from custom_components.family_hub.hub import MIGRATIONS
 
     db = sqlite3.connect(tmp_path / "x.db")
-    db.executescript(f"BEGIN; {MIGRATIONS[0]} PRAGMA user_version = 1; COMMIT;")
+    script = "".join(MIGRATIONS[:version])
+    db.executescript(f"BEGIN; {script} PRAGMA user_version = {version}; COMMIT;")
     db.execute("INSERT INTO ideas VALUES ('a', 'anna', 'Старая', 1, 1)")
     db.commit()
     db.close()
@@ -671,4 +673,69 @@ def test_upgrade_from_first_version(tmp_path):
         assert hub.ideas(ANNA)[0]["text"] == "Старая"
         hub.create_purchase(ANNA, {"items": ["Хлеб"]}, NOW)
         assert len(hub.purchases(ANNA)) == 1
+        assert hub.stations(ANNA) == []
         hub.close()
+
+
+# --- станции и личные настройки
+
+
+def test_stations(hub):
+    data = {"stop_id": 900100003, "name": "Alex", "products": ["tram", "suburban"]}
+    item = hub.create_station(ANNA, data, NOW)
+    assert (item["stop_id"], item["products"]) == ("900100003", ["suburban", "tram"])
+    assert hub.stations(BORIS)[0]["name"] == "Alex"
+    hub.update_station(BORIS, item["id"], {"name": "Центр"}, NOW)
+    with pytest.raises(Forbidden):
+        hub.delete_station(BORIS, item["id"])
+    hub.update_station(ANNA, item["id"], {"visibility": "private"}, NOW)
+    assert hub.stations(BORIS) == []
+    with pytest.raises(NotFound):
+        hub.update_settings(BORIS, {"home_station": item["id"]})
+    hub.update_settings(ANNA, {"home_station": item["id"]})
+    assert hub.settings(ANNA)["home_station"] == item["id"]
+    assert hub.settings(BORIS)["home_station"] is None
+    hub.delete_station(ANNA, item["id"])
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"stop_id": "../x", "name": "A"},
+        {"stop_id": "٩٠٠١٠٠", "name": "A"},
+        {"name": "A"},
+        {"stop_id": "900100003"},
+        {"stop_id": "900100003", "name": "A", "products": []},
+        {"stop_id": "900100003", "name": "A", "products": ["rocket"]},
+    ],
+)
+def test_bad_station(hub, bad):
+    with pytest.raises(HubError):
+        hub.create_station(ANNA, bad, NOW)
+
+
+def test_menu_is_personal(hub):
+    assert hub.settings(ANNA)["menu"] is None
+    mine = {
+        "bottom": ["purchases", "today"],
+        "more": ["recipes"],
+        "hidden": ["transport", "ideas"],
+    }
+    saved = hub.update_settings(ANNA, {"menu": mine})["menu"]
+    assert saved["bottom"] == ["purchases", "today"]
+    # Не упомянутые разделы не теряются
+    assert saved["more"] == ["recipes", "calendar", "subscriptions"]
+    assert saved["hidden"] == ["transport", "ideas"]
+    assert hub.settings(BORIS)["menu"] is None
+    assert hub.update_settings(ANNA, {"menu": None})["menu"] is None
+
+
+def test_menu_rules():
+    five = list(model.SECTIONS[:5])
+    result = model.menu({"bottom": [*five, "today", "unknown"], "hidden": []})
+    assert result["bottom"] == five[:4]
+    assert result["more"][0] == five[4]
+    assert sorted(sum(result.values(), [])) == sorted(model.SECTIONS)
+    for bad in (None, {"bottom": []}, {"bottom": "today"}):
+        with pytest.raises(HubError):
+            model.menu(bad)

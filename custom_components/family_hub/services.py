@@ -21,7 +21,7 @@ from .access import get_coordinator
 from .const import DOMAIN
 from .coordinator import Coordinator
 from .hub import Actor
-from .model import HubError, parse_date
+from .model import HubError, parse_date, text
 
 EVENT_FIELDS = (
     "title",
@@ -47,6 +47,7 @@ RECIPE_FIELDS = (
 IDEA_FIELDS = ("text",)
 PURCHASE_FIELDS = ("title", "list", "notes", "visibility", "done")
 PURCHASE_CREATE_FIELDS = ("items", "list", "notes", "visibility")
+STATION_FIELDS = ("name", "products", "visibility")
 SUBSCRIPTION_FIELDS = (
     "name",
     "amount",
@@ -60,7 +61,14 @@ KINDS = {
     "recipe": RECIPE_FIELDS,
     "idea": IDEA_FIELDS,
     "purchase": PURCHASE_FIELDS,
+    "station": STATION_FIELDS,
     "subscription": SUBSCRIPTION_FIELDS,
+}
+
+
+CREATE_FIELDS = {
+    "purchase": PURCHASE_CREATE_FIELDS,
+    "station": ("name", "stop_id", "products", "visibility"),
 }
 
 
@@ -79,6 +87,14 @@ type Work = Callable[[Coordinator, Actor, dict[str, Any]], Awaitable[dict[str, A
 async def _create(
     kind: str, coordinator: Coordinator, actor: Actor, data: dict[str, Any]
 ) -> dict[str, Any]:
+    if kind == "station" and not data.get("stop_id"):
+        # Номер станции никто не помнит: ищем по названию
+        found = await coordinator.transport.search(
+            text(data.get("name"), "Название", 100, required=True)
+        )
+        if not found:
+            raise HubError("Станция с таким названием не нашлась")
+        data = {**found[0], **{k: v for k, v in data.items() if k != "name"}}
     method = getattr(coordinator.hub, f"create_{kind}")
     return {kind: await coordinator.async_call(method, actor, data, dt_util.now())}
 
@@ -157,6 +173,8 @@ async def _find(
             items = hub.purchases(actor)
             if data.get("list"):
                 items = [i for i in items if i["list"] == data["list"]]
+        elif kind == "station":
+            items = hub.stations(actor)
         else:
             found = hub.subscriptions(actor, now)
             items = found["items"]
@@ -176,7 +194,13 @@ async def _find(
             extra["hint"] = "Полный рецепт: вызови find с его id"
         return {"count": len(items), "items": items[:200], **extra}
 
-    return await coordinator.async_call(load)
+    result = await coordinator.async_call(load)
+    if kind == "station":
+        board = await coordinator.transport.board(result["items"])
+        for item, live in zip(result["items"], board, strict=True):
+            item["departures"] = live["departures"]
+            item["error"] = live["error"]
+    return result
 
 
 @callback
@@ -215,6 +239,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         "recipe": ("title",),
         "idea": ("text",),
         "purchase": ("items",),
+        "station": ("name",),
         "subscription": ("name", "amount", "next_payment"),
     }
     for kind, fields in KINDS.items():
@@ -222,7 +247,7 @@ def async_register_services(hass: HomeAssistant) -> None:
             f"create_{kind}",
             bind(_create, kind),
             _schema(
-                PURCHASE_CREATE_FIELDS if kind == "purchase" else fields,
+                CREATE_FIELDS.get(kind, fields),
                 *needed[kind],
             ),
             reads=False,

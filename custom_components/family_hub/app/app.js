@@ -1,5 +1,5 @@
 import { finishLogin, loadState, loggedIn, LoggedOut, login, logout, Offline, request, savedState, store, upload } from "./api.js";
-import { addDays, ask, capital, dayMonth, dayMonthYear, daysBetween, field, goBack, grow, h, icon, iconButton, openLayer, pad, plural, refreshLayers, relativeDay, segment, toast, today, toDate, toIso, weekday, weekdayShort } from "./ui.js";
+import { addDays, ask, capital, dayMonth, dayMonthYear, daysBetween, field, goBack, grow, h, icon, iconButton, onRootBack, openLayer, pad, plural, refreshLayers, relativeDay, segment, toast, today, toDate, toIso, weekday, weekdayShort } from "./ui.js";
 
 const root = document.getElementById("app");
 const CATEGORIES = [["dessert", "Десерты"], ["asian", "Азиатское"], ["other", "Прочее"]];
@@ -17,6 +17,10 @@ let drawnDay = today();
 // Растёт при каждой быстрой правке, чтобы опоздавший ответ сервера её не отменил
 let edits = 0;
 let sending = 0;
+// Табло живёт отдельно от записей: оно устаревает за минуту
+let board = null;
+let boardAt = 0;
+let boardBusy = false;
 
 // --- обмен данными
 
@@ -45,6 +49,7 @@ async function refresh() {
     if (online || !data) {
       online = false;
       data ??= savedState();
+      if (data && !data.settings) data = null;
       savedAt = data?.now ?? null;
       if (data) redraw(); else showProblem(error);
     }
@@ -95,12 +100,32 @@ function showProblem(error) {
 
 // --- каркас
 
-const TABS = [["today", "Сегодня"], ["calendar", "Календарь"], ["purchases", "Покупки"], ["recipes", "Рецепты"], ["ideas", "Идеи"], ["subscriptions", "Подписки"]];
+const SECTIONS = { today: "Сегодня", calendar: "Календарь", purchases: "Покупки", recipes: "Рецепты", transport: "Транспорт", subscriptions: "Подписки", ideas: "Идеи" };
+const DEFAULT_MENU = { bottom: ["today", "calendar", "purchases", "recipes"], more: ["transport", "subscriptions", "ideas"], hidden: [] };
+
+// Меню человека без разделов, которые ему недоступны
+function menu() {
+  const allowed = (key) => key in SECTIONS && (key !== "subscriptions" || data.me.admin);
+  const saved = data.settings?.menu ?? DEFAULT_MENU;
+  return { bottom: saved.bottom.filter(allowed), more: saved.more.filter(allowed), hidden: saved.hidden.filter(allowed) };
+}
+
+function openTab(key) {
+  const inside = !menu().bottom.includes(key) && key !== "more";
+  // Из раздела в «Ещё» кнопка «Назад» возвращает к плиткам
+  if (inside && view.tab === "more") history.pushState({ section: key }, "");
+  view.tab = key;
+  render();
+  scrollTo(0, 0);
+  refreshBoard();
+}
+onRootBack(() => { if (data && view.tab !== "more" && !menu().bottom.includes(view.tab)) openTab("more"); });
 
 function render() {
-  const tabs = TABS.filter(([key]) => key !== "subscriptions" || data.me.admin);
-  if (!tabs.some(([key]) => key === view.tab)) view.tab = "today";
-  const screens = { today: todayScreen, calendar: calendarScreen, purchases: purchasesScreen, recipes: recipesScreen, ideas: ideasScreen, subscriptions: subscriptionsScreen };
+  const { bottom, more } = menu();
+  if (![...bottom, ...more, "more"].includes(view.tab)) view.tab = bottom[0] ?? "more";
+  const inside = more.includes(view.tab);
+  const screens = { today: todayScreen, calendar: calendarScreen, purchases: purchasesScreen, recipes: recipesScreen, ideas: ideasScreen, subscriptions: subscriptionsScreen, transport: transportScreen, more: moreScreen };
   // Обновление экрана не должно сбить набор текста
   const focused = document.activeElement;
   const typing = KEEP.includes(focused?.id) ? { id: focused.id, at: focused.selectionStart } : null;
@@ -108,9 +133,9 @@ function render() {
   root.replaceChildren(
     !online && h("div", { class: "offline", role: "status" }, savedAt
       ? `Нет связи. Данные от ${dayMonth(savedAt.slice(0, 10))}, ${savedAt.slice(11, 16)}. Только просмотр.` : "Нет связи. Только просмотр."),
-    h("main", { class: `screen screen-${view.tab}` }, screens[view.tab]()),
-    h("nav", { class: "tabs", "aria-label": "Разделы" }, tabs.map(([key, label]) =>
-      h("button", { type: "button", "aria-current": key === view.tab ? "page" : null, onclick: () => { view.tab = key; render(); scrollTo(0, 0); } }, icon(key), h("span", {}, label)))));
+    h("main", { class: `screen screen-${view.tab}` }, inside && h("button", { type: "button", class: "up", onclick: () => openTab("more") }, icon("back"), "Ещё"), screens[view.tab]()),
+    h("nav", { class: "tabs", "aria-label": "Разделы" }, [...bottom, "more"].map((key) =>
+      h("button", { type: "button", "aria-current": key === view.tab || (key === "more" && inside) ? "page" : null, onclick: () => openTab(key) }, icon(key), h("span", {}, SECTIONS[key] ?? "Ещё")))));
   if (root.firstChild?.nodeType === Node.TEXT_NODE) root.firstChild.remove();
   for (const [id, text] of drafts) { const control = document.getElementById(id); if (control) control.value = text; }
   if (typing) { const control = document.getElementById(typing.id); control?.focus({ preventScroll: true }); control?.setSelectionRange(typing.at, typing.at); }
@@ -169,6 +194,7 @@ function todayScreen() {
     h("header", { class: "title" }, h("div", {}, h("p", { class: "eyebrow" }, capital(weekday(now))), h("h1", {}, dayMonth(now))),
       iconButton("person", "Профиль", profile)),
     !data.me.phone && h("p", { class: "notice" }, "Напоминания пока некуда отправлять. Выберите телефон в Home Assistant: Настройки, Устройства и службы, Family Hub."),
+    homeStation(),
     dayGroup(now, true, "На сегодня ничего нет."),
     dayGroup(addDays(now, 1), true, "На завтра ничего нет."),
     later,
@@ -664,6 +690,255 @@ function subscriptionForm(item) {
   ], (body) => (item ? request("PATCH", `/subscriptions/${item.id}`, body) : request("POST", "/subscriptions", body)));
 }
 
+// --- транспорт
+
+const PRODUCTS = [["suburban", "S-Bahn"], ["subway", "U-Bahn"], ["tram", "Трамвай"], ["bus", "Автобус"], ["ferry", "Паром"], ["regional", "Regio"], ["express", "Дальние"]];
+
+const needsBoard = () => data.stations?.length > 0 && (view.tab === "transport" || view.tab === "more" || (view.tab === "today" && data.settings?.home_station));
+
+async function refreshBoard(force = false) {
+  if (!loggedIn() || !online || !data || boardBusy || !needsBoard()) return;
+  if (!force && Date.now() - boardAt < 25_000) return;
+  boardBusy = true;
+  try {
+    const answer = await request("GET", "/transport");
+    board = new Map(answer.board.map((item) => [item.id, item]));
+    boardAt = Date.now();
+    render();
+  } catch { /* табло покажет, что данные устарели */ } finally { boardBusy = false; }
+}
+
+const minutesTo = (iso) => Math.floor((new Date(iso) - Date.now()) / 60_000);
+
+// null: данных ещё нет или они слишком старые, чтобы им верить
+function departures(station) {
+  if (!board?.has(station.id) || Date.now() - boardAt > 5 * 60_000) return null;
+  const live = board.get(station.id);
+  return live.error ? null : live.departures.filter((item) => minutesTo(item.when) >= 0);
+}
+
+const inMinutes = (iso) => { const m = minutesTo(iso); return m <= 0 ? "сейчас" : m < 60 ? `${m} мин` : iso.slice(11, 16); };
+
+function departureRow(item) {
+  const late = item.delay > 0 ? `+${item.delay}` : item.delay < 0 ? String(item.delay) : "";
+  return h("div", { class: `departure${item.cancelled ? " cancelled" : ""}` },
+    h("span", { class: `line line-${item.product}` }, item.line),
+    h("span", { class: "what" }, h("span", { class: "clip" }, item.direction),
+      h("span", { class: "muted" }, item.when.slice(11, 16), late && h("span", { class: item.delay > 0 ? "late" : "early" }, ` ${late}`), item.platform && `, путь ${item.platform}`)),
+    h("strong", { class: "in" }, item.cancelled ? "отменён" : inMinutes(item.when)));
+}
+
+function boardRows(station, limit) {
+  const found = departures(station);
+  if (!found) {
+    const error = board?.get(station.id)?.error;
+    return h("p", { class: "muted quiet-row" }, !online ? "Без связи табло не работает." : error ? "Сервис расписания сейчас не отвечает." : "Загружаю…");
+  }
+  return found.length ? found.slice(0, limit).map(departureRow) : h("p", { class: "muted quiet-row" }, "В ближайшие полтора часа ничего не идёт.");
+}
+
+const stationKinds = (station) => station.products.length === PRODUCTS.length ? "" : station.products.map((key) => Object.fromEntries(PRODUCTS)[key]).join(", ");
+
+function homeStation() {
+  const station = data.stations?.find((item) => item.id === data.settings?.home_station);
+  if (!station) return null;
+  return h("section", { class: "group" }, h("div", { class: "group-title" }, h("h2", {}, station.name),
+    h("button", { type: "button", class: "button small quiet", onclick: () => openTab("transport") }, "Все станции")),
+    h("div", { class: "list" }, boardRows(station, 3)));
+}
+
+function transportScreen() {
+  const favourite = data.settings.home_station;
+  return [
+    title("Транспорт"),
+    data.stations.map((station) => {
+      const chosen = station.id === favourite;
+      return h("section", { class: "group" }, h("div", { class: "group-title station" },
+        h("button", { type: "button", class: "station-name", "aria-label": `Изменить станцию ${station.name}`, onclick: () => stationForm(station) }, h("h2", {}, station.name), stationKinds(station) && h("span", { class: "muted" }, stationKinds(station))),
+        h("button", { type: "button", class: "icon-button star", "aria-pressed": String(chosen), "aria-label": `${station.name}: показывать на «Сегодня»`, onclick: () => {
+          const next = chosen ? null : station.id;
+          quick(() => { data.settings.home_station = next; }, () => request("PATCH", "/settings", { home_station: next }));
+          if (canShow()) toast(chosen ? "Убрано с экрана «Сегодня»" : "Станция будет на экране «Сегодня»");
+        } }, icon("star"))),
+        h("div", { class: "list" }, boardRows(station, 6)));
+    }),
+    !data.stations.length && empty("Станций пока нет.", "Добавьте первую: ближайшие отправления появятся здесь."),
+    fab("Новая станция", () => stationForm(null)),
+  ];
+}
+const canShow = () => online;
+
+function stationForm(station) {
+  if (!canWrite()) return;
+  const initial = station && { name: station.name, products: station.products, visibility: station.visibility };
+  const value = structuredClone(initial) ?? { stop_id: "", name: "", products: [], visibility: "all" };
+  let offered = station ? PRODUCTS.map(([key]) => key) : [];
+  let timer;
+  let asked = 0;
+  form(station ? "Станция" : "Новая станция", value, initial, (v, again) => {
+    const results = h("div", { class: "results", "aria-live": "polite" });
+    const search = (text) => {
+      clearTimeout(timer);
+      const mine = ++asked;
+      if (text.trim().length < 3) { results.replaceChildren(); return; }
+      timer = setTimeout(async () => {
+        let found = [];
+        let note = "Ничего не нашлось.";
+        try { found = (await request("GET", `/transport/search?query=${encodeURIComponent(text.trim())}`)).stations; } catch (error) { note = error instanceof Offline ? "Нет связи с домом." : error.message; }
+        if (mine !== asked) return;
+        results.replaceChildren(...(found.length ? [h("div", { class: "list" }, found.map((item) => h("button", { type: "button", class: "row", onclick: () => {
+          Object.assign(v, { stop_id: item.stop_id, name: item.name, products: [...item.products] });
+          offered = item.products;
+          again();
+        } }, h("span", { class: "what" }, item.name))))] : [h("p", { class: "hint" }, note)]));
+      }, 400);
+    };
+    if (!station && !v.stop_id) return [field("Какая станция", h("input", { type: "text", placeholder: "Например, Alexanderplatz", autocomplete: "off", required: true, "data-name": "Станция", oninput: (e) => search(e.target.value) }), "Берлин и Бранденбург. Выберите из найденных."), results];
+    return [
+      field("Название", input(v, "name", { required: true, "data-name": "Название", maxLength: 200, autocomplete: "off" })),
+      !station && h("button", { type: "button", class: "button small secondary", onclick: () => { v.stop_id = ""; again(); } }, "Выбрать другую"),
+      h("div", { class: "field" }, h("span", { class: "label" }, "Что показывать"), h("div", { class: "chips" }, PRODUCTS.filter(([key]) => offered.includes(key)).map(([key, label]) =>
+        h("button", { type: "button", class: "chip", "aria-pressed": String(v.products.includes(key)), onclick: () => { v.products = PRODUCTS.map(([k]) => k).filter((k) => (k === key) !== v.products.includes(k)); again(); } }, label)))),
+      (!station || station.can_delete) && segment("Кто видит", [["private", "Только я"], ["all", "Все"]], v.visibility, (key) => { v.visibility = key; again(); }),
+      station?.can_delete && removable("stations", station, "Удалить станцию?"),
+    ];
+  }, async (body) => {
+    if (!station && !value.stop_id) throw new Error("Выберите станцию из найденных");
+    const saved = await (station ? request("PATCH", `/stations/${station.id}`, body) : request("POST", "/stations", body));
+    boardAt = 0;
+    return saved;
+  }, () => refreshBoard(true));
+}
+
+// --- «Ещё» и настройка меню
+
+function tileInfo(key) {
+  const count = (list, one, few, many) => list.length ? `${list.length} ${plural(list.length, one, few, many)}` : "Пока пусто";
+  if (key === "today") return count(eventsOn(today()), "событие", "события", "событий");
+  if (key === "calendar") return count(data.events, "событие", "события", "событий");
+  if (key === "purchases") return count(data.purchases.filter((item) => !item.done), "товар", "товара", "товаров");
+  if (key === "recipes") return count(data.recipes, "рецепт", "рецепта", "рецептов");
+  if (key === "ideas") return count(data.ideas, "запись", "записи", "записей");
+  if (key === "subscriptions") {
+    const next = data.subscriptions.items[0];
+    return next ? `${capital(paymentDay(next.next_payment) || dayMonth(next.next_payment))} ${money(next.amount, next.currency)}` : "Пока пусто";
+  }
+  const station = data.stations.find((item) => item.id === data.settings.home_station) ?? data.stations[0];
+  if (!station) return "Добавьте станцию";
+  const next = departures(station)?.find((item) => !item.cancelled);
+  return next ? `${next.line}: ${inMinutes(next.when)}` : station.name;
+}
+
+function moreScreen() {
+  const { more } = menu();
+  return [
+    title("Ещё"),
+    more.length ? h("div", { class: "tiles" }, more.map((key) => h("button", { type: "button", class: "tile", onclick: () => openTab(key) }, icon(key), h("strong", {}, SECTIONS[key]), h("span", { class: "muted" }, tileInfo(key)))))
+      : h("p", { class: "muted spaced" }, "Все нужные разделы уже внизу."),
+    h("div", { class: "list" },
+      h("button", { type: "button", class: "row", onclick: menuEditor }, icon("tune"), h("span", { class: "what" }, "Настроить меню")),
+      h("button", { type: "button", class: "row", onclick: profile }, icon("person"), h("span", { class: "what" }, "Профиль"))),
+  ];
+}
+
+const PLACES = [["bottom", "Внизу", "Не больше четырёх"], ["more", "В «Ещё»", "Плитки на экране «Ещё»"], ["hidden", "Скрыто", "Записи остаются, напоминания приходят"]];
+const MAX_BOTTOM = 4;
+
+function menuEditor() {
+  if (!canWrite()) return;
+  const layer = openLayer((self) => {
+    const current = menu();
+    const store = (next) => {
+      if (!next.bottom.length) { toast("Внизу должен остаться хотя бы один раздел"); self.render(); return; }
+      if (next.bottom.length > MAX_BOTTOM) {
+        const extra = next.bottom.splice(MAX_BOTTOM);
+        next.more.unshift(...extra);
+        toast(`Внизу только четыре места. «${SECTIONS[extra[0]]}» теперь в «Ещё»`);
+      }
+      quick(() => { data.settings.menu = next; }, () => request("PATCH", "/settings", { menu: next }));
+      self.render();
+    };
+    const move = async (key) => {
+      const place = PLACES.find(([name]) => current[name].includes(key))[0];
+      const index = current[place].indexOf(key);
+      const options = PLACES.filter(([name]) => name !== place).map(([name, label]) => ({ label: name === "hidden" ? "Скрыть" : label, value: name }));
+      if (index > 0) options.push({ label: "Выше", value: -1 });
+      if (index < current[place].length - 1) options.push({ label: "Ниже", value: 1 });
+      const answer = await ask(SECTIONS[key], options);
+      if (answer == null) return;
+      const next = structuredClone(current);
+      next[place].splice(index, 1);
+      if (typeof answer === "number") next[place].splice(index + answer, 0, key);
+      // Если внизу занято, уступает место последний раздел
+      else if (answer === "bottom" && next.bottom.length >= MAX_BOTTOM) next.bottom.splice(MAX_BOTTOM - 1, 0, key);
+      else next[answer].push(key);
+      store(next);
+    };
+    const row = (key) => {
+      const node = h("div", { class: "menu-row", "data-key": key },
+        h("button", { type: "button", class: "menu-name", onclick: () => move(key) }, icon(key), h("span", {}, SECTIONS[key])),
+        h("span", { class: "grip", "aria-hidden": "true", onpointerdown: (event) => drag(event, node, store, self) }, icon("grip")));
+      return node;
+    };
+    return [
+      h("header", { class: "page-header" }, iconButton("back", "Назад", () => self.close()), h("h2", {}, "Меню"), h("span", { class: "icon-button" })),
+      h("div", { class: "menu-editor" },
+        h("p", { class: "muted" }, "Перетащите за полоски справа или нажмите на раздел. Меню только ваше, у других оно не изменится."),
+        PLACES.map(([place, label, hint]) => h("section", { class: "group" }, h("h2", {}, label), h("p", { class: "muted" }, hint),
+          h("div", { class: "list menu-list", "data-place": place }, current[place].map(row)))),
+        data.settings.menu && h("button", { type: "button", class: "button quiet wide", onclick: () => { quick(() => { data.settings.menu = null; }, () => request("PATCH", "/settings", { menu: null })); self.render(); } }, "Вернуть как было")),
+    ];
+  }, { full: true });
+  return layer;
+}
+
+function drag(event, node, store, layer) {
+  if (event.button) return;
+  event.preventDefault();
+  const grip = event.currentTarget;
+  const page = node.closest(".page");
+  const lists = [...page.querySelectorAll(".menu-list")];
+  // Саму строку до конца не переставляем: иначе браузер теряет палец
+  const marker = h("div", { class: "menu-marker" });
+  const startY = event.clientY;
+  const startScroll = page.scrollTop;
+  let y = startY;
+  let moved = false;
+  let frame;
+  const place = () => {
+    if (!moved && Math.abs(y - startY) < 6) return;
+    moved = true;
+    node.classList.add("dragging");
+    node.style.transform = `translateY(${y - startY + page.scrollTop - startScroll}px)`;
+    const distance = (list) => { const box = list.getBoundingClientRect(); return y < box.top ? box.top - y : y > box.bottom ? y - box.bottom : 0; };
+    const list = lists.reduce((best, item) => (distance(item) < distance(best) ? item : best));
+    const after = [...list.querySelectorAll(".menu-row")].filter((row) => row !== node).find((row) => { const box = row.getBoundingClientRect(); return y < box.top + box.height / 2; });
+    list.insertBefore(marker, after ?? null);
+  };
+  const scroll = () => {
+    const box = page.getBoundingClientRect();
+    const step = y < box.top + 90 ? -8 : y > box.bottom - 70 ? 8 : 0;
+    if (moved && step) { page.scrollTop += step; place(); }
+    frame = requestAnimationFrame(scroll);
+  };
+  const onmove = (next) => { y = next.clientY; place(); };
+  const finish = (ended) => {
+    cancelAnimationFrame(frame);
+    grip.removeEventListener("pointermove", onmove);
+    grip.removeEventListener("pointerup", finish);
+    grip.removeEventListener("pointercancel", finish);
+    if (ended.type === "pointercancel" || !marker.isConnected) { layer.render(); return; }
+    marker.replaceWith(node);
+    const next = Object.fromEntries(lists.map((list) => [list.dataset.place, [...list.querySelectorAll(".menu-row")].map((row) => row.dataset.key)]));
+    if (same(next, menu())) layer.render(); else store(next);
+  };
+  grip.setPointerCapture(event.pointerId);
+  grip.addEventListener("pointermove", onmove);
+  grip.addEventListener("pointerup", finish);
+  grip.addEventListener("pointercancel", finish);
+  frame = requestAnimationFrame(scroll);
+}
+
 // --- профиль
 
 function profile() {
@@ -676,14 +951,18 @@ function profile() {
 // --- запуск
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/family/sw.js", { scope: "/family/" }).catch(() => {});
-document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && refresh());
-addEventListener("online", refresh);
-setInterval(() => document.visibilityState === "visible" && refresh(), 30_000);
+const wake = async () => { if (document.visibilityState === "visible") { await refresh(); refreshBoard(); } };
+document.addEventListener("visibilitychange", wake);
+addEventListener("online", wake);
+setInterval(wake, 30_000);
 
 try { await finishLogin(); } catch { /* код устарел, предложим войти снова */ }
 if (!loggedIn()) showLogin();
 else {
   data = savedState();
-  if (data) render();
+  if (data?.settings) { view.tab = menu().bottom[0]; render(); }
+  const first = !data?.settings;
   await refresh();
+  if (first && data) { view.tab = menu().bottom[0]; render(); }
+  refreshBoard();
 }
