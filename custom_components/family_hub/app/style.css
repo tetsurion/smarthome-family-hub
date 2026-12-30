@@ -99,6 +99,7 @@ h2 { font-size: 17px; line-height: 1.3; font-weight: 650; }
 .purchase a { color: var(--accent); }
 .bought .box { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .bought .what > span:first-child { color: var(--muted); text-decoration: line-through; }
+.spaced-top { margin-top: 8px; }
 .done-group { margin-top: 22px; }
 .group-title { display: flex; align-items: center; justify-content: space-between; }
 .group-title h2 { margin: 0; }

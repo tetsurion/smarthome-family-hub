@@ -45,6 +45,7 @@ RECIPE_FIELDS = (
     "visibility",
 )
 IDEA_FIELDS = ("text",)
+FILM_FIELDS = ("title", "category", "notes", "done")
 PURCHASE_FIELDS = ("title", "list", "notes", "visibility", "done")
 PURCHASE_CREATE_FIELDS = ("items", "list", "notes", "visibility")
 STATION_FIELDS = ("name", "products", "visibility")
@@ -60,6 +61,7 @@ KINDS = {
     "event": EVENT_FIELDS,
     "recipe": RECIPE_FIELDS,
     "idea": IDEA_FIELDS,
+    "film": FILM_FIELDS,
     "purchase": PURCHASE_FIELDS,
     "station": STATION_FIELDS,
     "subscription": SUBSCRIPTION_FIELDS,
@@ -67,6 +69,7 @@ KINDS = {
 
 
 CREATE_FIELDS = {
+    "film": ("items", "category", "notes"),
     "purchase": PURCHASE_CREATE_FIELDS,
     "station": ("name", "stop_id", "products", "visibility"),
 }
@@ -169,6 +172,10 @@ async def _find(
                 items = [i for i in items if i["category"] == data["category"]]
         elif kind == "idea":
             items = hub.ideas(actor)
+        elif kind == "film":
+            items = hub.films(actor)
+            if data.get("category"):
+                items = [i for i in items if i["category"] == data["category"]]
         elif kind == "purchase":
             items = hub.purchases(actor)
             if data.get("list"):
@@ -238,6 +245,7 @@ def async_register_services(hass: HomeAssistant) -> None:
         "event": ("title", "date"),
         "recipe": ("title",),
         "idea": ("text",),
+        "film": ("items", "category"),
         "purchase": ("items",),
         "station": ("name",),
         "subscription": ("name", "amount", "next_payment"),

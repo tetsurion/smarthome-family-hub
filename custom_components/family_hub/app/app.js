@@ -7,9 +7,10 @@ const PERIODS = [["weekly", "неделя"], ["monthly", "месяц"], ["quarte
 const REPEATS = [["none", "Не повторять"], ["daily", "Каждый день"], ["weekly", "Каждую неделю"], ["monthly", "Каждый месяц"], ["yearly", "Каждый год"]];
 const MAX_VIDEO = 50 * 1024 * 1024;
 
+const FILMS = [["movie", "Фильмы"], ["series", "Сериалы"], ["anime", "Аниме"]];
 const LISTS = [["grocery", "Продуктовые"], ["later", "Долгосрочные"]];
 
-const view = { tab: "today", list: "grocery", month: today().slice(0, 7), day: today(), search: "", category: "" };
+const view = { tab: "today", list: "grocery", film: "movie", month: today().slice(0, 7), day: today(), search: "", category: "" };
 let data = null;
 let online = true;
 let savedAt = null;
@@ -49,7 +50,7 @@ async function refresh() {
     if (online || !data) {
       online = false;
       data ??= savedState();
-      if (data && !data.settings) data = null;
+      if (data && !data.films) data = null;
       savedAt = data?.now ?? null;
       if (data) redraw(); else showProblem(error);
     }
@@ -100,8 +101,8 @@ function showProblem(error) {
 
 // --- каркас
 
-const SECTIONS = { today: "Сегодня", calendar: "Календарь", purchases: "Покупки", recipes: "Рецепты", transport: "Транспорт", subscriptions: "Подписки", ideas: "Идеи" };
-const DEFAULT_MENU = { bottom: ["today", "calendar", "purchases", "recipes"], more: ["transport", "subscriptions", "ideas"], hidden: [] };
+const SECTIONS = { today: "Сегодня", calendar: "Календарь", purchases: "Покупки", recipes: "Рецепты", transport: "Транспорт", films: "Кино", subscriptions: "Подписки", ideas: "Идеи" };
+const DEFAULT_MENU = { bottom: ["today", "calendar", "purchases", "recipes"], more: ["transport", "films", "subscriptions", "ideas"], hidden: [] };
 
 // Меню человека без разделов, которые ему недоступны
 function menu() {
@@ -125,7 +126,7 @@ function render() {
   const { bottom, more } = menu();
   if (![...bottom, ...more, "more"].includes(view.tab)) view.tab = bottom[0] ?? "more";
   const inside = more.includes(view.tab);
-  const screens = { today: todayScreen, calendar: calendarScreen, purchases: purchasesScreen, recipes: recipesScreen, ideas: ideasScreen, subscriptions: subscriptionsScreen, transport: transportScreen, more: moreScreen };
+  const screens = { today: todayScreen, calendar: calendarScreen, purchases: purchasesScreen, recipes: recipesScreen, ideas: ideasScreen, subscriptions: subscriptionsScreen, transport: transportScreen, more: moreScreen, films: filmsScreen };
   // Обновление экрана не должно сбить набор текста
   const focused = document.activeElement;
   const typing = KEEP.includes(focused?.id) ? { id: focused.id, at: focused.selectionStart } : null;
@@ -140,7 +141,7 @@ function render() {
   for (const [id, text] of drafts) { const control = document.getElementById(id); if (control) control.value = text; }
   if (typing) { const control = document.getElementById(typing.id); control?.focus({ preventScroll: true }); control?.setSelectionRange(typing.at, typing.at); }
 }
-const KEEP = ["search", "new-idea", "new-purchase"];
+const KEEP = ["search", "new-idea", "new-purchase", "new-film"];
 
 const title = (text, ...actions) => h("header", { class: "title" }, h("h1", {}, text), actions);
 const fab = (label, onclick) => h("button", { type: "button", class: "fab", "aria-label": label, disabled: !online, onclick }, icon("plus"));
@@ -578,26 +579,32 @@ async function quick(change, action) {
   if (!sending) refresh();
 }
 
-function purchaseRow(item) {
+// Строка с галочкой и крестиком: покупки и кино
+function checkRow(kind, item, doneLabel, edit, restore) {
   const link = item.notes.match(/https?:\/\/\S+/)?.[0];
   const note = item.notes.replace(link ?? "", "").trim().split("\n")[0];
   return h("div", { class: `purchase${item.done ? " bought" : ""}` },
-    h("button", { type: "button", class: "tick", role: "checkbox", "aria-checked": String(item.done), "aria-label": `${item.title}: куплено`, onclick: () => quick(() => {
+    h("button", { type: "button", class: "tick", role: "checkbox", "aria-checked": String(item.done), "aria-label": `${item.title}: ${doneLabel}`, onclick: () => quick(() => {
       item.done = !item.done;
-      data.purchases = [...data.purchases.filter((p) => !p.done), ...data.purchases.filter((p) => p.done)];
-    }, () => request("PATCH", `/purchases/${item.id}`, { done: item.done })) }, h("span", { class: "box" }, item.done && icon("check"))),
-    h("button", { type: "button", class: "what", onclick: () => purchaseForm(item) }, h("span", {}, item.title), note && h("span", { class: "muted clip" }, note)),
+      data[kind] = [...data[kind].filter((p) => !p.done), ...data[kind].filter((p) => p.done)];
+    }, () => request("PATCH", `/${kind}/${item.id}`, { done: item.done })) }, h("span", { class: "box" }, item.done && icon("check"))),
+    h("button", { type: "button", class: "what", onclick: () => edit(item) }, h("span", {}, item.title), note && h("span", { class: "muted clip" }, note)),
     link && h("a", { class: "icon-button", href: link, target: "_blank", rel: "noopener noreferrer", "aria-label": `Открыть ссылку: ${item.title}` }, icon("link")),
     item.visibility === "private" && h("span", { class: "marks", title: "Видите только вы" }, icon("lock")),
-    online && iconButton("close", `Убрать: ${item.title}`, () => dropPurchase(item)));
+    online && iconButton("close", `Убрать: ${item.title}`, () => dropRow(kind, item, restore)));
 }
 
-async function dropPurchase(item) {
-  await quick(() => { data.purchases = data.purchases.filter((other) => other.id !== item.id); }, async () => {
-    await request("DELETE", `/purchases/${item.id}`);
-    toast(`Убрано: ${item.title}`, { label: "Вернуть", run: () => save(null, () => request("POST", "/purchases", { items: [item.title], list: item.list, notes: item.notes, visibility: item.visibility })) });
+async function dropRow(kind, item, restore) {
+  await quick(() => { data[kind] = data[kind].filter((other) => other.id !== item.id); }, async () => {
+    await request("DELETE", `/${kind}/${item.id}`);
+    toast(`Убрано: ${item.title}`, { label: "Вернуть", run: () => save(null, async () => {
+      const [saved] = await request("POST", `/${kind}`, { items: [item.title], notes: item.notes, ...restore });
+      if (item.done) await request("PATCH", `/${kind}/${saved.id}`, { done: true });
+    }) });
   });
 }
+
+const purchaseRow = (item) => checkRow("purchases", item, "куплено", purchaseForm, { list: item.list, visibility: item.visibility });
 
 function purchasesScreen() {
   const items = data.purchases.filter((item) => item.list === view.list);
@@ -643,6 +650,46 @@ function purchaseForm(item) {
     !item.mine && item.author && h("p", { class: "hint" }, `Добавил(а): ${item.author}.`),
     removable("purchases", item, "Убрать из списка?"),
   ], (body) => request("PATCH", `/purchases/${item.id}`, body));
+}
+
+// --- кино
+
+function filmsScreen() {
+  const items = data.films.filter((item) => item.category === view.film);
+  const wanted = items.filter((item) => !item.done);
+  const seen = items.filter((item) => item.done);
+  const count = (key) => data.films.filter((item) => item.category === key && !item.done).length;
+  const row = (item) => checkRow("films", item, "просмотрено", filmForm, { category: item.category });
+  const box = h("input", { id: "new-film", type: "text", placeholder: { movie: "Какой фильм", series: "Какой сериал", anime: "Какое аниме" }[view.film], "aria-label": "Добавить в список", maxLength: 200, autocomplete: "off", enterKeyHint: "done", disabled: !online });
+  const add = h("button", { type: "submit", class: "button", disabled: !online }, "Добавить");
+  return [
+    title("Кино"),
+    h("div", { class: "segment lists", role: "radiogroup", "aria-label": "Категория" }, FILMS.map(([key, label]) =>
+      h("button", { type: "button", role: "radio", "aria-checked": String(key === view.film), onclick: () => { view.film = key; document.getElementById("new-film").value = ""; render(); } }, label, count(key) > 0 && h("span", { class: "count" }, String(count(key)))))),
+    h("form", { class: "add-form", onsubmit: (event) => {
+      event.preventDefault();
+      const text = box.value.trim();
+      if (!text) { box.focus(); return; }
+      save(add, async () => {
+        await request("POST", "/films", { items: [text], category: view.film });
+        const live = document.getElementById("new-film");
+        if (live?.value.trim() === text) live.value = "";
+      }, () => document.getElementById("new-film")?.focus({ preventScroll: true }));
+    } }, box, add),
+    wanted.length ? h("div", { class: "list" }, wanted.map(row)) : empty(seen.length ? "Всё просмотрено." : "Список пуст.", seen.length ? null : "Его видите только вы."),
+    seen.length > 0 && h("section", { class: "group done-group" }, h("div", { class: "group-title" }, h("h2", {}, "Просмотрено")), h("div", { class: "list spaced-top" }, seen.map(row))),
+  ];
+}
+
+function filmForm(item) {
+  if (!canWrite()) return;
+  const initial = { title: item.title, category: item.category, notes: item.notes };
+  form("Кино", { ...initial }, initial, (v, again) => [
+    field("Название", input(v, "title", { required: true, "data-name": "Название", maxLength: 200, autocomplete: "off" })),
+    segment("Категория", FILMS, v.category, (key) => { v.category = key; again(); }),
+    field("Заметка или ссылка", area(v, "notes", { maxLength: 4000, placeholder: "Где смотреть, на какой серии остановились" })),
+    removable("films", item, "Убрать из списка?"),
+  ], (body) => request("PATCH", `/films/${item.id}`, body));
 }
 
 // --- подписки
@@ -819,6 +866,7 @@ function tileInfo(key) {
   if (key === "purchases") return count(data.purchases.filter((item) => !item.done), "товар", "товара", "товаров");
   if (key === "recipes") return count(data.recipes, "рецепт", "рецепта", "рецептов");
   if (key === "ideas") return count(data.ideas, "запись", "записи", "записей");
+  if (key === "films") return count(data.films.filter((item) => !item.done), "в списке", "в списке", "в списке");
   if (key === "subscriptions") {
     const next = data.subscriptions.items[0];
     return next ? `${capital(paymentDay(next.next_payment) || dayMonth(next.next_payment))} ${money(next.amount, next.currency)}` : "Пока пусто";
@@ -960,8 +1008,8 @@ try { await finishLogin(); } catch { /* код устарел, предложи�
 if (!loggedIn()) showLogin();
 else {
   data = savedState();
-  if (data?.settings) { view.tab = menu().bottom[0]; render(); }
-  const first = !data?.settings;
+  if (data?.films) { view.tab = menu().bottom[0]; render(); }
+  const first = !data?.films;
   await refresh();
   if (first && data) { view.tab = menu().bottom[0]; render(); }
   refreshBoard();

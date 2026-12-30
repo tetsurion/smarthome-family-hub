@@ -157,6 +157,7 @@ class StateView(HomeAssistantView):
                 "events": events,
                 "recipes": hub.recipes(actor),
                 "ideas": hub.ideas(actor),
+                "films": hub.films(actor),
                 "purchases": hub.purchases(actor),
                 "stations": hub.stations(actor),
                 "settings": hub.settings(actor),
@@ -189,11 +190,12 @@ class StateView(HomeAssistantView):
         )
 
 
-KINDS = "{kind:events|recipes|ideas|purchases|stations|subscriptions}"
+KINDS = "{kind:events|recipes|ideas|films|purchases|stations|subscriptions}"
 SINGULAR = {
     "events": "event",
     "recipes": "recipe",
     "ideas": "idea",
+    "films": "film",
     "purchases": "purchase",
     "stations": "station",
     "subscriptions": "subscription",

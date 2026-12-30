@@ -83,6 +83,13 @@ CREATE TABLE settings (
   PRIMARY KEY (user, key)
 );
 """,
+    """
+CREATE TABLE films (
+  id TEXT PRIMARY KEY, author TEXT NOT NULL, category TEXT NOT NULL,
+  title TEXT NOT NULL, notes TEXT NOT NULL,
+  done INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL
+);
+""",
 )
 
 MAX_ATTEMPTS = 60
@@ -947,6 +954,115 @@ class Hub:
         with self._write() as db:
             row = self._own_idea(actor, idea_id)
             db.execute("DELETE FROM ideas WHERE id = ?", (row["id"],))
+
+    # --- кино ----------------------------------------------------------------------
+
+    @staticmethod
+    def _film(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "title": row["title"],
+            "category": row["category"],
+            "notes": row["notes"],
+            "done": row["done"] is not None,
+        }
+
+    def _own_film(self, actor: Actor, record_id: Any) -> sqlite3.Row:
+        rows = self._rows(
+            "SELECT * FROM films WHERE id = ? AND author = ?", record_id, actor.user_id
+        )
+        if not rows:
+            raise NotFound("Запись не найдена")
+        return rows[0]
+
+    def films(self, actor: Actor) -> list[dict[str, Any]]:
+        """Личный список: сначала что посмотреть, затем просмотренное."""
+        return [
+            self._film(row)
+            for row in self._rows(
+                "SELECT * FROM films WHERE author = ? "
+                "ORDER BY done IS NOT NULL, done DESC, created, rowid",
+                actor.user_id,
+            )
+        ]
+
+    @staticmethod
+    def _film_values(data: dict[str, Any], now: datetime) -> dict[str, Any]:
+        stamp = int(now.timestamp())
+        values: dict[str, Any] = {"updated": stamp}
+        if "title" in data:
+            values["title"] = model.text(data["title"], "Название", 200, required=True)
+        if "category" in data:
+            values["category"] = model.choice(
+                data["category"], "Категория", model.FILM_KINDS
+            )
+        if "notes" in data:
+            values["notes"] = model.text(data["notes"], "Заметка", 4000)
+        if "done" in data:
+            if not isinstance(data["done"], bool):
+                raise HubError("Поле «Просмотрено»: нужно true или false")
+            values["done"] = stamp if data["done"] else None
+        return values
+
+    def create_film(
+        self, actor: Actor, data: dict[str, Any], now: datetime
+    ) -> list[dict[str, Any]]:
+        """Добавить одно или несколько названий. Повторы не добавляются."""
+        titles = model.string_list(data.get("items"), "Что посмотреть")
+        if not titles:
+            raise HubError("Не указано, что посмотреть")
+        ids = []
+        with self._write() as db:
+            known = {
+                (row["category"], row["title"].casefold()): row["id"]
+                for row in db.execute(
+                    "SELECT * FROM films WHERE author = ? AND done IS NULL",
+                    (actor.user_id,),
+                )
+            }
+            for title in titles:
+                values = self._film_values(
+                    {
+                        "title": title,
+                        "category": data.get("category"),
+                        "notes": data.get("notes"),
+                    },
+                    now,
+                )
+                key = (values["category"], values["title"].casefold())
+                if key not in known:
+                    known[key] = uuid.uuid4().hex
+                    self._insert(
+                        db,
+                        "films",
+                        {
+                            "id": known[key],
+                            "author": actor.user_id,
+                            "created": values["updated"],
+                            **values,
+                        },
+                    )
+                if known[key] not in ids:
+                    ids.append(known[key])
+        return [self._film(self._own_film(actor, item)) for item in ids]
+
+    def update_film(
+        self, actor: Actor, record_id: Any, data: dict[str, Any], now: datetime
+    ) -> dict[str, Any]:
+        """Изменить запись или отметить просмотренной."""
+        with self._write() as db:
+            row = self._own_film(actor, record_id)
+            values = self._film_values(data, now)
+            if values.get("done") and row["done"]:
+                values.pop("done")
+            self._update(db, "films", row["id"], values)
+        return self._film(self._own_film(actor, record_id))
+
+    def delete_film(self, actor: Actor, record_id: Any) -> None:
+        """Удалить запись."""
+        with self._write() as db:
+            row = self._own_film(actor, record_id)
+            db.execute("DELETE FROM films WHERE id = ?", (row["id"],))
 
     # --- покупки -----------------------------------------------------------------
 

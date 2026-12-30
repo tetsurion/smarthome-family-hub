@@ -19,10 +19,12 @@ SECTIONS = (
     "purchases",
     "recipes",
     "transport",
+    "films",
     "subscriptions",
     "ideas",
 )
 MAX_BOTTOM = 4
+FILM_KINDS = ("movie", "series", "anime")
 LISTS = ("grocery", "later")
 PERIODS = ("weekly", "monthly", "quarterly", "yearly")
 

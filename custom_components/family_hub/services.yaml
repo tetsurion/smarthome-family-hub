@@ -290,6 +290,68 @@ update_idea:
       selector:
         text:
           multiline: true
+create_film:
+  name: "Добавить в кино"
+  description: "Family Hub: добавить фильмы, сериалы или аниме в личный список «посмотреть». Список видит только автор. То, что уже есть, повторно не добавляется."
+  fields:
+    items:
+      name: "Что посмотреть"
+      description: "Список названий одной категории, каждое отдельной строкой."
+      selector:
+        object: {}
+      example: "[\"Название первого\", \"Название второго\"]"
+      required: true
+    category:
+      name: "Категория"
+      description: "movie: фильмы, series: сериалы, anime: аниме (и сериалы, и фильмы)."
+      selector:
+        select:
+          options:
+            - "movie"
+            - "series"
+            - "anime"
+      required: true
+    notes:
+      name: "Заметка"
+      description: "Где смотреть, кто посоветовал, на какой серии остановился или ссылка. Относится ко всем названиям вызова."
+      selector:
+        text:
+          multiline: true
+update_film:
+  name: "Изменить в кино"
+  description: "Family Hub: изменить запись в личном списке «посмотреть» или отметить просмотренной. Передавать только изменяемые поля."
+  fields:
+    id:
+      name: "ID"
+      description: "Идентификатор записи из ответа find."
+      selector:
+        text: {}
+      required: true
+    title:
+      name: "Название"
+      description: "Название."
+      selector:
+        text: {}
+    done:
+      name: "Просмотрено"
+      description: "true: просмотрено, false: вернуть в список."
+      selector:
+        boolean: {}
+    category:
+      name: "Категория"
+      description: "movie: фильмы, series: сериалы, anime: аниме (и сериалы, и фильмы)."
+      selector:
+        select:
+          options:
+            - "movie"
+            - "series"
+            - "anime"
+    notes:
+      name: "Заметка"
+      description: "Где смотреть, на какой серии остановился или ссылка."
+      selector:
+        text:
+          multiline: true
 create_purchase:
   name: "Добавить в покупки"
   description: "Family Hub: добавить один или несколько товаров в список покупок. То, что уже есть в списке, повторно не добавляется."
@@ -548,7 +610,7 @@ update_subscription:
           multiline: true
 find:
   name: "Найти"
-  description: "Family Hub: найти или показать события, рецепты, идеи, покупки, станции и подписки. Без search показывает все. У станций в ответе ближайшие отправления. Возвращает id для изменения и удаления."
+  description: "Family Hub: найти или показать события, рецепты, идеи, кино, покупки, станции и подписки. Без search показывает все. У станций в ответе ближайшие отправления. Возвращает id для изменения и удаления."
   fields:
     type:
       name: "Раздел"
@@ -559,6 +621,7 @@ find:
             - "event"
             - "recipe"
             - "idea"
+            - "film"
             - "purchase"
             - "station"
             - "subscription"
@@ -580,13 +643,16 @@ find:
         date: {}
     category:
       name: "Категория"
-      description: "Только рецепты."
+      description: "Рецепты: dessert, asian, other. Кино: movie, series, anime."
       selector:
         select:
           options:
             - "dessert"
             - "asian"
             - "other"
+            - "movie"
+            - "series"
+            - "anime"
     list:
       name: "Список"
       description: "Только покупки. grocery: продуктовые, later: долгосрочные."
@@ -613,6 +679,7 @@ delete:
             - "event"
             - "recipe"
             - "idea"
+            - "film"
             - "purchase"
             - "station"
             - "subscription"

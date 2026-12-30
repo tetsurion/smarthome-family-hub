@@ -655,9 +655,9 @@ def test_bad_purchase(hub, bad):
     assert hub.purchases(ANNA) == []
 
 
-@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("version", [1, 2, 3])
 def test_upgrade_from_old_versions(tmp_path, version):
-    """Базы версий 0.1.0 и 0.2.0 получают новые разделы, записи остаются."""
+    """Базы прежних версий получают новые разделы, записи остаются."""
     import sqlite3
 
     from custom_components.family_hub.hub import MIGRATIONS
@@ -674,6 +674,7 @@ def test_upgrade_from_old_versions(tmp_path, version):
         hub.create_purchase(ANNA, {"items": ["Хлеб"]}, NOW)
         assert len(hub.purchases(ANNA)) == 1
         assert hub.stations(ANNA) == []
+        assert hub.films(ANNA) == []
         hub.close()
 
 
@@ -724,7 +725,7 @@ def test_menu_is_personal(hub):
     saved = hub.update_settings(ANNA, {"menu": mine})["menu"]
     assert saved["bottom"] == ["purchases", "today"]
     # Не упомянутые разделы не теряются
-    assert saved["more"] == ["recipes", "calendar", "subscriptions"]
+    assert saved["more"] == ["recipes", "calendar", "films", "subscriptions"]
     assert saved["hidden"] == ["transport", "ideas"]
     assert hub.settings(BORIS)["menu"] is None
     assert hub.update_settings(ANNA, {"menu": None})["menu"] is None
@@ -739,3 +740,42 @@ def test_menu_rules():
     for bad in (None, {"bottom": []}, {"bottom": "today"}):
         with pytest.raises(HubError):
             model.menu(bad)
+
+
+# --- кино
+
+
+def test_films_are_personal(hub):
+    data = {"items": ["Первый", "Второй", "ПЕРВЫЙ"], "category": "anime"}
+    items = hub.create_film(ANNA, data, NOW)
+    assert [i["title"] for i in items] == ["Первый", "Второй"]
+    # То же название в другой категории это другая запись
+    hub.create_film(ANNA, {"items": "Первый", "category": "movie"}, NOW)
+    assert len(hub.films(ANNA)) == 3
+    assert hub.films(BORIS) == []
+    for action in (
+        lambda: hub.update_film(BORIS, items[0]["id"], {"done": True}, NOW),
+        lambda: hub.delete_film(BORIS, items[0]["id"]),
+    ):
+        with pytest.raises(NotFound):
+            action()
+    assert hub.update_film(ANNA, items[0]["id"], {"done": True}, NOW)["done"]
+    assert hub.films(ANNA)[-1]["title"] == "Первый"
+    # Просмотренное само не исчезает
+    hub.cleanup(at(28, month=12, year=2027))
+    assert len(hub.films(ANNA)) == 3
+    hub.delete_film(ANNA, items[0]["id"])
+    assert len(hub.films(ANNA)) == 2
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"category": "movie"},
+        {"items": ["x"]},
+        {"items": ["x"], "category": "cartoon"},
+    ],
+)
+def test_bad_film(hub, bad):
+    with pytest.raises(HubError):
+        hub.create_film(ANNA, bad, NOW)

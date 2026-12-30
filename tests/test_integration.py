@@ -149,6 +149,26 @@ async def test_purchases(hass, entry, hass_client, hass_admin_user, second):
     assert (await other.delete(f"{API_URL}/purchases/{item['id']}")).status == 200
 
 
+async def test_films(hass, entry, hass_client, hass_admin_user, second):
+    created = await call(
+        hass, hass_admin_user, "create_film", items=["А", "Б"], category="series"
+    )
+    item = created["film"][0]
+    await call(hass, hass_admin_user, "update_film", id=item["id"], done=True)
+    found = await call(hass, hass_admin_user, "find", type="film", category="series")
+    assert [(i["title"], i["done"]) for i in found["items"]] == [
+        ("Б", False),
+        ("А", True),
+    ]
+    assert (await call(hass, second, "find", type="film"))["count"] == 0
+    other = await client_for(hass, hass_client, second)
+    body = {"items": ["В"], "category": "movie"}
+    assert (await other.post(f"{API_URL}/films", json=body)).status == 200
+    state = await (await other.get(f"{API_URL}/state")).json()
+    assert [i["title"] for i in state["films"]] == ["В"]
+    assert (await other.delete(f"{API_URL}/films/{item['id']}")).status == 404
+
+
 async def test_find_range_and_skip(hass, entry, hass_admin_user):
     event = (
         await call(
