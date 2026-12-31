@@ -196,7 +196,14 @@ h2 { font-size: 17px; line-height: 1.3; font-weight: 650; }
 .shopping input { width: 24px; height: 24px; accent-color: var(--accent); flex: none; }
 .shopping input:checked + span { color: var(--muted); text-decoration: line-through; }
 .steps { padding: 0; list-style: none; counter-reset: step; display: grid; gap: 14px; }
-.steps li { counter-increment: step; display: grid; grid-template-columns: 34px 1fr; white-space: pre-wrap; }
+.steps li { counter-increment: step; display: grid; grid-template-columns: 30px 1fr auto; white-space: pre-wrap; }
+.step-body { min-width: 0; display: grid; gap: 8px; }
+.step-photo { margin: -10px -10px 0 0; color: var(--muted); }
+.step-photo .icon { width: 20px; height: 20px; }
+.step-media { display: flex; flex-wrap: wrap; gap: 8px; }
+.step-media button { padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: var(--tint); }
+.step-media img { display: block; max-width: 100%; height: 170px; object-fit: cover; }
+.step-media .video { width: 120px; height: 170px; display: grid; place-content: center; color: var(--accent); }
 .steps li::before { content: counter(step); color: var(--accent); font-weight: 750; }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
 .gallery button { aspect-ratio: 1; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: var(--tint); }
@@ -211,6 +218,8 @@ h2 { font-size: 17px; line-height: 1.3; font-weight: 650; }
 .cook progress::-webkit-progress-bar { background: var(--line); }
 .cook progress::-webkit-progress-value { background: var(--accent); }
 .cook progress::-moz-progress-bar { background: var(--accent); }
+.cook-media { display: flex; gap: 10px; overflow-x: auto; flex: none; }
+.cook-media > * { flex: 0 0 auto; max-width: 100%; height: min(42dvh, 420px); object-fit: contain; border-radius: 16px; margin-inline: auto; }
 .cook-step { flex: 1; font-size: clamp(26px, 7vw, 38px); line-height: 1.32; font-weight: 550; white-space: pre-wrap; }
 .cook summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-weight: 600; cursor: pointer; }
 .cook footer { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 2fr; gap: 10px; padding: 12px 0; background: var(--bg); }

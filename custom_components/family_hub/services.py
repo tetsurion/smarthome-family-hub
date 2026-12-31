@@ -15,10 +15,11 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import dt as dt_util
 
 from .access import get_coordinator
-from .const import DOMAIN
+from .const import API_URL, DOMAIN, LINK_FILES, LINK_SECONDS
 from .coordinator import Coordinator
 from .hub import Actor
 from .model import HubError, parse_date, text
@@ -129,6 +130,44 @@ async def _delete(
         return {"skipped": True, "event": event}
     await coordinator.async_call(getattr(hub, f"delete_{kind}"), actor, data["id"])
     return {"deleted": True}
+
+
+async def _update_media(
+    coordinator: Coordinator, actor: Actor, data: dict[str, Any]
+) -> dict[str, Any]:
+    media_id = data.pop("id")
+    return {
+        "recipe": await coordinator.async_call(
+            coordinator.hub.update_media, actor, media_id, data
+        )
+    }
+
+
+async def _upload_link(
+    coordinator: Coordinator, actor: Actor, data: dict[str, Any]
+) -> dict[str, Any]:
+    recipe = await coordinator.async_call(coordinator.hub.get_recipe, actor, data["id"])
+    try:
+        base = get_url(
+            coordinator.hass,
+            allow_internal=False,
+            prefer_external=True,
+            prefer_cloud=True,
+        )
+    except NoURLAvailableError as err:
+        raise HubError("У Home Assistant нет адреса для доступа снаружи") from err
+    token = coordinator.create_link(actor, recipe["id"])
+    return {
+        "url": f"{base}{API_URL}/upload/{token}",
+        "expires_in_seconds": LINK_SECONDS,
+        "max_files": LINK_FILES,
+        "steps": len(recipe["steps"]),
+        "how": (
+            "Отправить каждый файл отдельным запросом POST, в теле только сам файл. "
+            "К шагу: добавить ?step=номер, счёт с 1. Без step файл относится ко всему "
+            "рецепту, первое такое фото служит обложкой. Порядок как при загрузке."
+        ),
+    }
 
 
 def _matches(item: dict[str, Any], words: list[str]) -> bool:
@@ -279,11 +318,23 @@ def async_register_services(hass: HomeAssistant) -> None:
         reads=True,
     )
     register(
+        "update_media",
+        _update_media,
+        vol.Schema({vol.Required("id"): object, vol.Required("step"): object}),
+        reads=False,
+    )
+    register(
+        "create_upload_link",
+        _upload_link,
+        vol.Schema({vol.Required("id"): object}),
+        reads=True,
+    )
+    register(
         "delete",
         _delete,
         vol.Schema(
             {
-                vol.Required("type"): kinds,
+                vol.Required("type"): vol.In([*KINDS, "media"]),
                 vol.Required("id"): object,
                 vol.Optional("only_next", default=False): bool,
             }

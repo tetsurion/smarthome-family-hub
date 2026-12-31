@@ -156,7 +156,7 @@ update_event:
         date: {}
 create_recipe:
   name: "Создать рецепт"
-  description: "Family Hub: создать рецепт. Фото и видео добавляются только в приложении."
+  description: "Family Hub: создать рецепт. Фото и видео добавляются через create_upload_link или в приложении."
   fields:
     title:
       name: "Название"
@@ -208,7 +208,7 @@ create_recipe:
             - "all"
 update_recipe:
   name: "Изменить рецепт"
-  description: "Family Hub: изменить рецепт. Передавать только изменяемые поля. Списки заменяются целиком. Фото и видео добавляются только в приложении."
+  description: "Family Hub: изменить рецепт. Передавать только изменяемые поля. Списки заменяются целиком. Фото и видео добавляются через create_upload_link или в приложении."
   fields:
     id:
       name: "ID"
@@ -263,6 +263,32 @@ update_recipe:
           options:
             - "private"
             - "all"
+update_media:
+  name: "Изменить фото рецепта"
+  description: "Family Hub: отнести фото или видео рецепта к другому шагу. ID файлов есть в поле media ответа find."
+  fields:
+    id:
+      name: "ID файла"
+      description: "Идентификатор из поля media."
+      selector:
+        text: {}
+      required: true
+    step:
+      name: "Шаг"
+      description: "Номер шага, счёт с 1. Пустая строка: ко всему рецепту."
+      selector:
+        text: {}
+      required: true
+create_upload_link:
+  name: "Ссылка для загрузки фото"
+  description: "Family Hub: выдать временную ссылку, по которой можно добавить фото и видео в один рецепт. Действует 10 минут, ничего не показывает. Пользователю её пересылать не нужно."
+  fields:
+    id:
+      name: "ID рецепта"
+      description: "Идентификатор рецепта из ответа find или create_recipe."
+      selector:
+        text: {}
+      required: true
 create_idea:
   name: "Создать идею"
   description: "Family Hub: создать идею."
@@ -672,7 +698,7 @@ delete:
   fields:
     type:
       name: "Раздел"
-      description: "Раздел записи."
+      description: "Раздел записи. media: фото или видео рецепта."
       selector:
         select:
           options:
@@ -683,6 +709,7 @@ delete:
             - "purchase"
             - "station"
             - "subscription"
+            - "media"
       required: true
     id:
       name: "ID"

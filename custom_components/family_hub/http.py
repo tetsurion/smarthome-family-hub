@@ -65,6 +65,7 @@ def async_register_views(hass: HomeAssistant) -> None:
         ItemView,
         SkipView,
         UploadView,
+        LinkUploadView,
         MediaView,
         SettingsView,
         BoardView,
@@ -317,45 +318,78 @@ class UploadView(HomeAssistantView):
         actor: Actor,
         record_id: str,
     ) -> web.Response:
-        """Принять файл по частям, не загружая его целиком в память."""
-        hub = coordinator.hub
-        await coordinator.async_call(hub.get_recipe, actor, record_id)
-        if (request.content_length or 0) > MAX_VIDEO_BYTES:
-            raise HubError("Файл больше 50 МБ")
-        part = hub.media_dir / f"{uuid.uuid4().hex}.part"
-        kind: tuple[str, str] | None = None
-        size = 0
-        limit = MAX_VIDEO_BYTES
-        target = await coordinator.async_call(part.open, "wb")
+        """Принять файл из приложения."""
+        return self.json(await _receive(request, coordinator, actor, record_id))
+
+
+class LinkUploadView(HomeAssistantView):
+    """Загрузка по временной ссылке, которую выдаёт команда для Claude.
+
+    Ссылка позволяет только добавлять файлы в один рецепт и ничего не читает.
+    """
+
+    url = f"{API_URL}/upload/{{token:[0-9A-Za-z_-]{{43}}}}"
+    name = "api:family_hub:link_upload"
+    requires_auth = False
+    max_body_size = MAX_VIDEO_BYTES + 1024
+
+    async def post(self, request: web.Request, token: str) -> web.Response:
+        """Принять файл."""
         try:
-            try:
-                buffer = b""
-                async for chunk in request.content.iter_chunked(256 * 1024):
-                    buffer += chunk
-                    size += len(chunk)
-                    if kind is None and len(buffer) >= 16:
-                        if (kind := sniff(buffer[:16])) is None:
-                            raise HubError(
-                                "Подходят фото JPEG, PNG, WebP и видео MP4, WebM"
-                            )
-                        if kind[0].startswith("image/"):
-                            limit = MAX_IMAGE_BYTES
-                    if size > limit:
-                        raise HubError(f"Файл больше {limit // 1024 // 1024} МБ")
-                    if len(buffer) >= 1024 * 1024:
-                        await coordinator.async_call(target.write, buffer)
-                        buffer = b""
-                if kind is None:
-                    raise HubError("Файл пустой или повреждён")
-                await coordinator.async_call(target.write, buffer)
-            finally:
-                await coordinator.async_call(target.close)
-            media_id = await coordinator.async_call(
-                hub.add_media, actor, record_id, *kind, part, dt_util.now()
+            coordinator = get_coordinator(request.app["hass"])
+            link = coordinator.use_link(token)
+            actor = await coordinator.async_actor(link.user_id)
+            return self.json(
+                await _receive(request, coordinator, actor, link.recipe_id)
             )
+        except HubError as err:
+            return self.json_message(str(err), err.status)
+
+
+async def _receive(
+    request: web.Request, coordinator: Coordinator, actor: Actor, recipe_id: str
+) -> dict[str, Any]:
+    """Принять файл по частям, не загружая его целиком в память."""
+    hub = coordinator.hub
+    step = await coordinator.async_call(
+        hub.check_step, actor, recipe_id, request.query.get("step")
+    )
+    if (request.content_length or 0) > MAX_VIDEO_BYTES:
+        raise HubError("Файл больше 50 МБ")
+    part = hub.media_dir / f"{uuid.uuid4().hex}.part"
+    kind: tuple[str, str] | None = None
+    size = 0
+    limit = MAX_VIDEO_BYTES
+    target = await coordinator.async_call(part.open, "wb")
+    try:
+        try:
+            buffer = b""
+            async for chunk in request.content.iter_chunked(256 * 1024):
+                buffer += chunk
+                size += len(chunk)
+                if kind is None and len(buffer) >= 16:
+                    if (kind := sniff(buffer[:16])) is None:
+                        raise HubError(
+                            "Подходят фото JPEG, PNG, WebP и видео MP4, WebM"
+                        )
+                    if kind[0].startswith("image/"):
+                        limit = MAX_IMAGE_BYTES
+                if size > limit:
+                    raise HubError(f"Файл больше {limit // 1024 // 1024} МБ")
+                if len(buffer) >= 1024 * 1024:
+                    await coordinator.async_call(target.write, buffer)
+                    buffer = b""
+            if kind is None:
+                raise HubError("Файл пустой или повреждён")
+            await coordinator.async_call(target.write, buffer)
         finally:
-            await coordinator.async_call(lambda: part.unlink(missing_ok=True))
-        return self.json({"id": media_id})
+            await coordinator.async_call(target.close)
+        media_id = await coordinator.async_call(
+            hub.add_media, actor, recipe_id, *kind, part, dt_util.now(), step
+        )
+    finally:
+        await coordinator.async_call(lambda: part.unlink(missing_ok=True))
+    return {"id": media_id, "step": step}
 
 
 class MediaView(HomeAssistantView):
@@ -388,6 +422,21 @@ class MediaView(HomeAssistantView):
         )
         response.content_type = mime
         return response
+
+    @hub_view
+    async def patch(
+        self,
+        request: web.Request,
+        coordinator: Coordinator,
+        actor: Actor,
+        media_id: str,
+    ) -> web.Response:
+        """Отнести файл к другому шагу."""
+        return self.json(
+            await coordinator.async_call(
+                coordinator.hub.update_media, actor, media_id, await _body(request)
+            )
+        )
 
     @hub_view
     async def delete(

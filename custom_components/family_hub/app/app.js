@@ -391,8 +391,12 @@ function recipesScreen() {
   ];
 }
 
+// Обложка: первое фото без шага, иначе последнее из шагов, там обычно готовое блюдо
+const coverOf = (recipe) => recipe.media.find((item) => item.kind === "image" && !item.step)
+  ?? recipe.media.filter((item) => item.kind === "image").sort((a, b) => a.step - b.step).at(-1);
+
 function recipeCard(recipe) {
-  const photo = recipe.media.find((item) => item.kind === "image");
+  const photo = coverOf(recipe);
   return h("button", { type: "button", class: "recipe", onclick: () => recipeDetail(recipe.id) },
     photo ? h("img", { src: photo.url, alt: "", loading: "lazy" }) : h("span", { class: "no-photo", "aria-hidden": "true" }, icon("recipes")),
     h("span", { class: "what" }, h("strong", {}, recipe.title), h("span", { class: "muted" }, Object.fromEntries(CATEGORIES)[recipe.category], recipe.visibility === "private" && ", только вы")));
@@ -406,8 +410,9 @@ function recipeDetail(id) {
     if (!recipe) return null;
     const bought = new Set(store.get(boughtKey) ?? []);
     const toggle = (item, on) => { if (on) bought.add(item); else bought.delete(item); if (bought.size) store.set(boughtKey, [...bought]); else store.remove(boughtKey); };
-    const cover = recipe.media.find((item) => item.kind === "image");
-    const picker = h("input", { type: "file", accept: "image/*,video/*", multiple: true, hidden: true, onchange: (e) => sendFiles(recipe, [...e.target.files], (text) => { progress = text; self.render(); }) });
+    const cover = coverOf(recipe);
+    let target = null;
+    const picker = h("input", { type: "file", accept: "image/*,video/*", multiple: true, hidden: true, onchange: (e) => sendFiles(recipe, [...e.target.files], target, (text) => { progress = text; self.render(); }) });
     return [
       pageHeader(self, h("button", { type: "button", class: "button small secondary", disabled: !online, onclick: () => recipeForm(recipe) }, "Изменить")),
       h("article", { class: "detail" },
@@ -420,11 +425,12 @@ function recipeDetail(id) {
           h("dl", { class: "ingredients" }, recipe.ingredients.map((item) => h("div", {}, h("dt", {}, item.name), h("dd", {}, item.amount))))),
         recipe.shopping.length > 0 && h("section", {}, h("h2", {}, "Что купить"),
           h("div", { class: "shopping" }, recipe.shopping.map((item) => h("label", {}, h("input", { type: "checkbox", checked: bought.has(item), onchange: (e) => toggle(item, e.target.checked) }), h("span", {}, item))))),
-        recipe.steps.length > 0 && h("section", {}, h("h2", {}, "Как готовить"), h("ol", { class: "steps" }, recipe.steps.map((step) => h("li", {}, step)))),
+        recipe.steps.length > 0 && h("section", {}, h("h2", {}, "Как готовить"), h("ol", { class: "steps" }, recipe.steps.map((step, index) => h("li", {}, h("div", { class: "step-body" }, h("span", {}, step), stepMedia(recipe, index + 1)),
+          online && h("button", { type: "button", class: "icon-button step-photo", disabled: Boolean(progress), "aria-label": `Добавить фото к шагу ${index + 1}`, title: "Добавить фото к шагу", onclick: () => { target = index + 1; picker.click(); } }, icon("photo")))))),
         h("section", {}, h("h2", {}, "Фото и видео"),
-          h("div", { class: "gallery" }, recipe.media.map((item) => h("button", { type: "button", "aria-label": item.kind === "image" ? "Открыть фото" : "Открыть видео", onclick: () => showMedia(recipe, item) },
+          h("div", { class: "gallery" }, recipe.media.filter((item) => !item.step).map((item) => h("button", { type: "button", "aria-label": item.kind === "image" ? "Открыть фото" : "Открыть видео", onclick: () => showMedia(recipe, item) },
             item.kind === "image" ? h("img", { src: item.url, alt: "", loading: "lazy" }) : h("span", { class: "video" }, icon("play")))),
-          h("button", { type: "button", class: "add", disabled: !online || Boolean(progress), onclick: () => picker.click() }, icon("photo"), h("span", {}, progress ?? "Добавить"))), picker),
+          h("button", { type: "button", class: "add", disabled: !online || Boolean(progress), onclick: () => { target = null; picker.click(); } }, icon("photo"), h("span", {}, progress ?? "Добавить"))), picker),
         visibilityLine(recipe),
         recipe.can_delete && h("button", { type: "button", class: "button danger wide", disabled: !online, onclick: async () => {
           if (await ask("Удалить рецепт?", [{ label: "Удалить", value: true, danger: true }], "Вместе с фото и видео. Вернуть будет нельзя.")) save(null, () => request("DELETE", `/recipes/${id}`), () => { store.remove(boughtKey); toast("Рецепт удалён"); });
@@ -432,6 +438,12 @@ function recipeDetail(id) {
     ];
   }, { full: true });
   layer.live = true;
+}
+
+function stepMedia(recipe, number) {
+  const items = recipe.media.filter((item) => item.step === number);
+  return items.length > 0 && h("div", { class: "step-media" }, items.map((item) => h("button", { type: "button", "aria-label": `Открыть: шаг ${number}`, onclick: () => showMedia(recipe, item) },
+    item.kind === "image" ? h("img", { src: item.url, alt: "", loading: "lazy" }) : h("span", { class: "video" }, icon("play")))));
 }
 
 async function shrink(file) {
@@ -449,7 +461,7 @@ async function shrink(file) {
   return blob;
 }
 
-async function sendFiles(recipe, files, report) {
+async function sendFiles(recipe, files, step, report) {
   if (!files.length || !canWrite()) return;
   let sent = 0;
   try {
@@ -461,7 +473,7 @@ async function sendFiles(recipe, files, report) {
         try { blob = await shrink(file); } catch { throw new Error(`Не получилось открыть «${file.name}». Подходят обычные фото и видео.`); }
       } else if (file.size > MAX_VIDEO) throw new Error(`Видео «${file.name}» больше 50 МБ. Снимите короче или в меньшем качестве.`);
       let shown = 0;
-      await upload(recipe.id, blob, (part) => { const percent = Math.round(part * 100); if (percent >= shown + 5) { shown = percent; report(`${label}: ${percent} %`); } });
+      await upload(recipe.id, blob, step, (part) => { const percent = Math.round(part * 100); if (percent >= shown + 5) { shown = percent; report(`${label}: ${percent} %`); } });
       sent++;
     }
   } catch (error) {
@@ -471,12 +483,25 @@ async function sendFiles(recipe, files, report) {
   if (sent) await refresh();
 }
 
+async function moveMedia(recipe, item, close) {
+  const options = [...recipe.steps.keys()].map((index) => index + 1).filter((number) => number !== item.step).map((number) => ({ label: `Шаг ${number}`, value: number }));
+  if (item.step) options.unshift({ label: "Ко всему рецепту", value: "" });
+  const step = await ask("К какому шагу?", options);
+  if (step != null) save(null, () => request("PATCH", `/media/${item.id}`, { step }), () => { close(); toast(step ? `Теперь у шага ${step}` : "Теперь ко всему рецепту"); });
+}
+
 function showMedia(recipe, item) {
   openLayer((self) => h("div", { class: "viewer" },
-    pageHeader(self, online && h("button", { type: "button", class: "button small danger", onclick: async () => {
+    pageHeader(self, online && recipe.steps.length > 0 && h("button", { type: "button", class: "button small secondary", onclick: () => moveMedia(recipe, item, () => self.close()) }, item.step ? `Шаг ${item.step}` : "К шагу"), online && h("button", { type: "button", class: "button small danger", onclick: async () => {
       if (await ask("Удалить этот файл?", [{ label: "Удалить", value: true, danger: true }])) save(null, () => request("DELETE", `/media/${item.id}`), () => self.close());
     } }, "Удалить")),
     item.kind === "image" ? h("img", { src: item.url, alt: `Фото: ${recipe.title}` }) : h("video", { src: item.url, controls: true, playsInline: true, preload: "metadata" })), { full: true });
+}
+
+function cookMedia(recipe, number) {
+  const items = recipe.media.filter((item) => item.step === number);
+  return items.length > 0 && h("div", { class: "cook-media" }, items.map((item) => item.kind === "image"
+    ? h("img", { src: item.url, alt: `Шаг ${number}` }) : h("video", { src: item.url, controls: true, playsInline: true, muted: true, preload: "metadata" })));
 }
 
 function cook(recipe) {
@@ -492,6 +517,7 @@ function cook(recipe) {
     return h("div", { class: "cook" },
       h("header", { class: "page-header" }, iconButton("close", "Закончить", () => self.close()), h("p", {}, `Шаг ${step + 1} из ${recipe.steps.length}`)),
       h("progress", { max: recipe.steps.length, value: step + 1, "aria-label": "Ход готовки" }),
+      cookMedia(recipe, step + 1),
       h("p", { class: "cook-step", "aria-live": "polite" }, recipe.steps[step]),
       recipe.ingredients.length > 0 && h("details", {}, h("summary", {}, "Ингредиенты"), h("dl", { class: "ingredients" }, recipe.ingredients.map((item) => h("div", {}, h("dt", {}, item.name), h("dd", {}, item.amount))))),
       h("footer", {}, h("button", { type: "button", class: "button secondary", disabled: step === 0, onclick: () => go(-1) }, "Назад"),

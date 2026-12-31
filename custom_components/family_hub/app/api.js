@@ -116,11 +116,11 @@ export async function loadState() {
 }
 
 // XMLHttpRequest, потому что fetch не показывает ход отправки
-export async function upload(recipeId, blob, onProgress) {
+export async function upload(recipeId, blob, step, onProgress) {
   const token = await access();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${API}/recipes/${recipeId}/media`);
+    xhr.open("POST", `${API}/recipes/${recipeId}/media${step ? `?step=${step}` : ""}`);
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
     xhr.upload.onprogress = (event) => event.lengthComputable && onProgress(event.loaded / event.total);

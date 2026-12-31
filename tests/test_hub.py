@@ -655,7 +655,7 @@ def test_bad_purchase(hub, bad):
     assert hub.purchases(ANNA) == []
 
 
-@pytest.mark.parametrize("version", [1, 2, 3])
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
 def test_upgrade_from_old_versions(tmp_path, version):
     """Базы прежних версий получают новые разделы, записи остаются."""
     import sqlite3
@@ -779,3 +779,45 @@ def test_films_are_personal(hub):
 def test_bad_film(hub, bad):
     with pytest.raises(HubError):
         hub.create_film(ANNA, bad, NOW)
+
+
+# --- фото у шагов
+
+
+def test_media_follows_steps(hub, tmp_path):
+    recipe = hub.create_recipe(ANNA, {"title": "x", "steps": list("АБВГ")}, NOW)
+
+    def add(step):
+        source = tmp_path / "a.part"
+        source.write_bytes(b"1")
+        return hub.add_media(ANNA, recipe["id"], "image/png", "png", source, NOW, step)
+
+    ids = {name: add(step) for name, step in (("А", 1), ("В", 3), ("Г", 4))}
+    cover = add(None)
+
+    def where():
+        found = hub.get_recipe(ANNA, recipe["id"])["media"]
+        steps = {item["id"]: item["step"] for item in found}
+        assert steps.pop(cover) is None
+        return {name: steps[item] for name, item in ids.items()}
+
+    def edit(*steps):
+        hub.update_recipe(BORIS, recipe["id"], {"steps": list(steps)}, NOW)
+        return where()
+
+    assert where() == {"А": 1, "В": 3, "Г": 4}
+    assert edit("А", "новый", "Б", "В", "Г") == {"А": 1, "В": 4, "Г": 5}
+    assert edit("А", "Б", "В", "Г") == {"А": 1, "В": 3, "Г": 4}
+    assert edit("А", "Б", "В исправлено", "Г") == {"А": 1, "В": 3, "Г": 4}
+    assert edit("Г", "А", "Б", "В исправлено") == {"А": 2, "В": 4, "Г": 1}
+    assert edit("Г", "Б", "В исправлено") == {"А": None, "В": 3, "Г": 1}
+    # Правка названия шаги не трогает
+    hub.update_recipe(ANNA, recipe["id"], {"title": "y"}, NOW)
+    assert where() == {"А": None, "В": 3, "Г": 1}
+    hub.update_media(BORIS, ids["А"], {"step": "2"})
+    assert where()["А"] == 2
+    for bad in (0, 4, "x", True, -1):
+        with pytest.raises(HubError):
+            hub.update_media(ANNA, ids["А"], {"step": bad})
+    hub.update_media(ANNA, ids["А"], {"step": ""})
+    assert where()["А"] is None

@@ -90,6 +90,7 @@ CREATE TABLE films (
   done INTEGER, created INTEGER NOT NULL, updated INTEGER NOT NULL
 );
 """,
+    "ALTER TABLE media ADD COLUMN step INTEGER;",
 )
 
 MAX_ATTEMPTS = 60
@@ -737,7 +738,12 @@ class Hub:
             "notes": row["notes"],
             "visibility": row["visibility"],
             "media": [
-                {"id": item["id"], "kind": item["mime"].split("/")[0]} for item in media
+                {
+                    "id": item["id"],
+                    "kind": item["mime"].split("/")[0],
+                    "step": item["step"],
+                }
+                for item in media
             ],
             **self._author(row, actor),
         }
@@ -812,8 +818,43 @@ class Hub:
             row = self._visible("recipes", recipe_id, actor)
             values = self._recipe_values(data, now)
             values["visibility"] = self._new_visibility(row, data, actor)
+            if "steps" in values:
+                self._move_media(
+                    db, row["id"], json.loads(row["steps"]), json.loads(values["steps"])
+                )
             self._update(db, "recipes", row["id"], values)
         return self.get_recipe(actor, recipe_id)
+
+    @staticmethod
+    def _move_media(
+        db: sqlite3.Connection, recipe_id: str, old: list[str], new: list[str]
+    ) -> None:
+        """Картинки идут за своим шагом. Если шаг удалён, остаются в рецепте."""
+        moved = model.moved_steps(old, new)
+        for item in db.execute(
+            "SELECT id, step FROM media WHERE recipe_id = ? AND step IS NOT NULL",
+            (recipe_id,),
+        ).fetchall():
+            db.execute(
+                "UPDATE media SET step = ? WHERE id = ?",
+                (moved.get(item["step"]), item["id"]),
+            )
+
+    def check_step(self, actor: Actor, recipe_id: Any, step: Any) -> int | None:
+        """Проверить доступ к рецепту и номер шага до приёма файла."""
+        return model.step_number(step, len(self.get_recipe(actor, recipe_id)["steps"]))
+
+    def update_media(
+        self, actor: Actor, media_id: Any, data: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Отнести файл к другому шагу или ко всему рецепту."""
+        with self._write() as db:
+            _, recipe = self._media(actor, media_id)
+            if "step" not in data:
+                raise HubError("Не указано, что изменить")
+            step = model.step_number(data["step"], len(json.loads(recipe["steps"])))
+            db.execute("UPDATE media SET step = ? WHERE id = ?", (step, media_id))
+        return self.get_recipe(actor, recipe["id"])
 
     def delete_recipe(self, actor: Actor, recipe_id: Any) -> None:
         """Удалить рецепт вместе с файлами."""
@@ -839,6 +880,7 @@ class Hub:
         extension: str,
         source: Path,
         now: datetime,
+        step: int | None = None,
     ) -> str:
         """Добавить к рецепту уже загруженный файл."""
         media_id = uuid.uuid4().hex
@@ -865,6 +907,7 @@ class Hub:
                         "filename": filename,
                         "size": size,
                         "created": int(now.timestamp()),
+                        "step": step,
                     },
                 )
         except BaseException:

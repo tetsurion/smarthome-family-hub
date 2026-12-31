@@ -3,7 +3,7 @@
 from typing import Final
 
 DOMAIN: Final = "family_hub"
-VERSION: Final = "0.4.0"
+VERSION: Final = "0.5.0"
 
 DATA_DIR: Final = "family_hub"
 DB_NAME: Final = "family_hub.db"
@@ -19,3 +19,6 @@ ACTION_SNOOZE: Final = "FAMILY_HUB_SNOOZE_"
 
 MAX_IMAGE_BYTES: Final = 15 * 1024 * 1024
 MAX_VIDEO_BYTES: Final = 50 * 1024 * 1024
+
+LINK_SECONDS: Final = 10 * 60
+LINK_FILES: Final = 40

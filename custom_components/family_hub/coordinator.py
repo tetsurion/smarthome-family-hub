@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 import logging
+import secrets
+from time import monotonic
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -18,9 +21,16 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util, slugify
 
-from .const import ACTION_DONE, ACTION_SNOOZE, APP_URL, CONF_PHONES
+from .const import (
+    ACTION_DONE,
+    ACTION_SNOOZE,
+    APP_URL,
+    CONF_PHONES,
+    LINK_FILES,
+    LINK_SECONDS,
+)
 from .hub import Actor, Delivery, Hub
-from .model import Forbidden
+from .model import Forbidden, NotFound
 from .transport import Transport
 
 _LOGGER = logging.getLogger(__name__)
@@ -94,6 +104,16 @@ def own_phones(hass: HomeAssistant, user_id: str) -> list[str]:
     return sorted(names & available)
 
 
+@dataclass
+class UploadLink:
+    """Временное право добавлять файлы в один рецепт."""
+
+    user_id: str
+    recipe_id: str
+    expires: float
+    left: int
+
+
 class Coordinator:
     """Раз в минуту проверяет базу и рассылает напоминания."""
 
@@ -104,6 +124,7 @@ class Coordinator:
         self.hub = hub
         self.transport = Transport(hass)
         self.lock = asyncio.Lock()
+        self._links: dict[str, UploadLink] = {}
         self._unsubscribe: list[CALLBACK_TYPE] = []
 
     async def async_start(self) -> None:
@@ -157,6 +178,25 @@ class Coordinator:
     async def async_call(self, method: Callable[..., Any], *args: Any) -> Any:
         """Выполнить операцию с базой вне главного потока."""
         return await self.hass.async_add_executor_job(method, *args)
+
+    def create_link(self, actor: Actor, recipe_id: str) -> str:
+        """Выдать секрет для загрузки. Хранится только в памяти."""
+        now = monotonic()
+        self._links = {k: v for k, v in self._links.items() if v.expires > now}
+        token = secrets.token_urlsafe(32)
+        self._links[token] = UploadLink(
+            actor.user_id, recipe_id, now + LINK_SECONDS, LINK_FILES
+        )
+        return token
+
+    def use_link(self, token: str) -> UploadLink:
+        """Проверить секрет и списать одну загрузку."""
+        link = self._links.get(token)
+        if link is None or link.expires <= monotonic() or link.left <= 0:
+            self._links.pop(token, None)
+            raise NotFound("Ссылка не найдена или уже не действует")
+        link.left -= 1
+        return link
 
     def user_phones(self, user_id: str) -> list[str]:
         """Куда слать уведомления: выбор из настроек или свой телефон."""

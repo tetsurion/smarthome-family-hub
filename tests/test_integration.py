@@ -449,3 +449,52 @@ async def test_options(hass, entry, hass_admin_user, second):
     )
     assert result["type"] == "create_entry"
     assert entry.runtime_data.user_phones(second.id) == ["mobile_app_one"]
+
+
+async def test_upload_link(hass, entry, hass_client_no_auth, hass_admin_user, second):
+    await hass.config.async_update(external_url="https://example.com")
+    recipe = (
+        await call(
+            hass,
+            hass_admin_user,
+            "create_recipe",
+            title="x",
+            steps=["А", "Б"],
+            visibility="private",
+        )
+    )["recipe"]
+    with pytest.raises(ServiceValidationError, match="не найдена"):
+        await call(hass, second, "create_upload_link", id=recipe["id"])
+    link = await call(hass, hass_admin_user, "create_upload_link", id=recipe["id"])
+    assert link["url"].startswith("https://example.com/api/family_hub/upload/")
+    path = link["url"].removeprefix("https://example.com")
+    client = await hass_client_no_auth()
+    assert (await client.post(path, data=JPEG)).status == 200
+    second_step = await client.post(f"{path}?step=2", data=JPEG)
+    assert (await second_step.json())["step"] == 2
+    assert (await client.post(f"{path}?step=3", data=JPEG)).status == 400
+    assert (await client.post(path, data=b"<svg>" * 9)).status == 400
+    # Ссылка ничего не показывает, а чужая не подходит
+    assert (await client.get(path)).status == 405
+    assert (await client.post(path[:-1] + "!", data=JPEG)).status == 404
+    assert (await client.post(f"{path[:-43]}{'a' * 43}", data=JPEG)).status == 404
+    found = await call(hass, hass_admin_user, "find", type="recipe", id=recipe["id"])
+    media = found["items"][0]["media"]
+    assert [item["step"] for item in media] == [None, 2]
+    await call(hass, hass_admin_user, "update_media", id=media[0]["id"], step=1)
+    await call(hass, hass_admin_user, "delete", type="media", id=media[1]["id"])
+    found = await call(hass, hass_admin_user, "find", type="recipe", id=recipe["id"])
+    assert [item["step"] for item in found["items"][0]["media"]] == [1]
+
+    for change in ({"expires": 0}, {"left": 0}):
+        link = await call(hass, hass_admin_user, "create_upload_link", id=recipe["id"])
+        path = link["url"].removeprefix("https://example.com")
+        saved = entry.runtime_data._links[path.rsplit("/", 1)[1]]
+        for name, value in change.items():
+            setattr(saved, name, value)
+        assert (await client.post(path, data=JPEG)).status == 404
+    # Рецепт удалили, пока ссылка действовала
+    link = await call(hass, hass_admin_user, "create_upload_link", id=recipe["id"])
+    await call(hass, hass_admin_user, "delete", type="recipe", id=recipe["id"])
+    path = link["url"].removeprefix("https://example.com")
+    assert (await client.post(path, data=JPEG)).status == 404

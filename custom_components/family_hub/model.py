@@ -6,6 +6,7 @@ import calendar
 from collections.abc import Iterator
 from datetime import date, datetime, time, timedelta, tzinfo
 from decimal import Decimal, InvalidOperation
+from difflib import SequenceMatcher
 import re
 from typing import Any
 
@@ -141,6 +142,35 @@ def ingredients(value: Any) -> list[dict[str, str]]:
             result.append({"name": name, "amount": amount})
         elif amount:
             raise HubError("У ингредиента указано количество, но нет названия")
+    return result
+
+
+def step_number(value: Any, count: int) -> int | None:
+    """Номер шага, к которому относится файл. Пусто: ко всему рецепту."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, str) and value.isascii() and value.isdigit():
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= count:
+        raise HubError(f"Шаг: нужен номер от 1 до {count}")
+    return value
+
+
+def moved_steps(old: list[str], new: list[str]) -> dict[int, int]:
+    """Куда переехали шаги после правки. Удалённых шагов в ответе нет."""
+    result = {}
+    matcher = SequenceMatcher(a=old, b=new, autojunk=False)
+    for kind, a_start, a_end, b_start, b_end in matcher.get_opcodes():
+        # Исправленный на месте шаг остаётся тем же шагом
+        if kind == "equal" or (
+            kind == "replace" and a_end - a_start == b_end - b_start
+        ):
+            for offset in range(a_end - a_start):
+                result[a_start + offset + 1] = b_start + offset + 1
+    # Шаг могли перенести в другое место списка
+    for index, text_ in enumerate(old, 1):
+        if index not in result and text_ in new:
+            result[index] = new.index(text_) + 1
     return result
 
 
